@@ -107,6 +107,8 @@ Server owners can change the limits and defaults, see [configuration](configurat
 | [`//copy`](commands/copy.md) | Copy your selection to your clipboard. |
 | [`//cut`](commands/cut.md) | Cut your selection to your clipboard. |
 | [`//paste`](commands/paste.md) | Paste your clipboard. |
+| [`//build`](commands/build.md) | Paste your clipboard at the active schematic preview. |
+| [`//preview`](commands/preview.md) | Preview and position a schematic before building. |
 | [`//rotate`](commands/rotate.md) | Rotate your clipboard. |
 | [`//flip`](commands/flip.md) | Mirror your clipboard. |
 | [`//clearclipboard`](commands/clearclipboard.md) | Empty your clipboard. |

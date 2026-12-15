@@ -133,6 +133,10 @@ public class ForgeConfiguration extends LocalConfiguration {
         placeNormallyBlocks = new HashSet<String>(Arrays.asList(WorldEditConfig.Placement.placeNormallyBlocks));
         naturalTerrainBlocks = new HashSet<String>(Arrays.asList(WorldEditConfig.Placement.naturalTerrainBlocks));
         notNaturalTerrainBlocks = new HashSet<String>(Arrays.asList(WorldEditConfig.Placement.notNaturalTerrainBlocks));
+
+        autoPreviewOnLoad = WorldEditConfig.Preview.autoPreviewOnLoad;
+        maxPreviewBlocks = WorldEditConfig.Preview.maxPreviewBlocks;
+        previewDefaultOpacity = WorldEditConfig.Preview.defaultOpacity;
     }
 
     @Override

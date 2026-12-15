@@ -1,0 +1,263 @@
+/*
+ * WorldEdit, a Minecraft world manipulation toolkit
+ * Copyright (C) sk89q <http://www.sk89q.com>
+ * Copyright (C) WorldEdit team and contributors
+ * This program is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU Lesser General Public License as published by the
+ * Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU Lesser General Public License
+ * for more details.
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+package com.sk89q.worldedit.command;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.AdditionalAnswers.returnsFirstArg;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+import org.junit.Before;
+import org.junit.Test;
+
+import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.LocalSession;
+import com.sk89q.worldedit.TestEditSessions;
+import com.sk89q.worldedit.Vector;
+import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.WorldVector;
+import com.sk89q.worldedit.blocks.BaseBlock;
+import com.sk89q.worldedit.entity.Player;
+import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
+import com.sk89q.worldedit.extent.transform.BlockTransformHook;
+import com.sk89q.worldedit.math.transform.AffineTransform;
+import com.sk89q.worldedit.math.transform.Identity;
+import com.sk89q.worldedit.regions.CuboidRegion;
+import com.sk89q.worldedit.regions.Region;
+import com.sk89q.worldedit.session.ClipboardHolder;
+import com.sk89q.worldedit.session.PreviewSyncHandler;
+import com.sk89q.worldedit.util.operation.DirectOperationScheduler;
+import com.sk89q.worldedit.world.World;
+import com.sk89q.worldedit.world.registry.LegacyBlockRegistry;
+import com.sk89q.worldedit.world.registry.WorldData;
+
+public class PreviewCommandsTest {
+
+    private static final int STONE = 1;
+    private static final int DIRT = 3;
+    private static final int GLASS = 20;
+
+    private final Map<String, BaseBlock> worldBlocks = new HashMap<String, BaseBlock>();
+    private final UUID playerId = UUID.randomUUID();
+
+    private Player player;
+    private World world;
+    private LocalSession session;
+    private WorldEdit worldEdit;
+    private PreviewSyncHandler syncHandler;
+
+    @Before
+    public void setUp() throws Exception {
+        player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(playerId);
+
+        world = mock(World.class, withSettings().stubOnly());
+        when(world.getName()).thenReturn("world");
+        when(world.isValidBlockType(anyInt())).thenReturn(true);
+        when(world.getMaxY()).thenReturn(255);
+        when(world.getBlock(any(Vector.class))).thenAnswer(call -> getWorldBlock(call.getArgument(0)));
+        when(world.getLazyBlock(any(Vector.class))).thenAnswer(call -> getWorldBlock(call.getArgument(0)));
+        when(world.setBlock(any(Vector.class), any(BaseBlock.class))).thenAnswer(call -> {
+            setWorldBlock(call.getArgument(0), call.getArgument(1));
+            return true;
+        });
+        when(world.setBlock(any(Vector.class), any(BaseBlock.class), anyBoolean())).thenAnswer(call -> {
+            setWorldBlock(call.getArgument(0), call.getArgument(1));
+            return true;
+        });
+
+        WorldData worldData = mock(WorldData.class);
+        when(worldData.getBlockRegistry()).thenReturn(new LegacyBlockRegistry());
+        BlockTransformHook hook = mock(BlockTransformHook.class);
+        when(hook.transformBlock(any(), any())).thenAnswer(returnsFirstArg());
+        when(worldData.getBlockTransformHook()).thenReturn(hook);
+        when(world.getWorldData()).thenReturn(worldData);
+
+        when(player.getWorld()).thenReturn(world);
+        when(player.getBlockIn()).thenReturn(new WorldVector(world, 0, 64, 0));
+
+        session = spy(new LocalSession());
+        doReturn(new Vector(0, 64, 0)).when(session)
+            .getPlacementPosition(player);
+
+        syncHandler = mock(PreviewSyncHandler.class);
+        worldEdit = mock(WorldEdit.class);
+        when(worldEdit.getOperationScheduler()).thenReturn(new DirectOperationScheduler());
+        when(worldEdit.getPreviewSyncHandler()).thenReturn(syncHandler);
+
+        CuboidRegion region = new CuboidRegion(new Vector(0, 0, 0), new Vector(2, 0, 0));
+        BlockArrayClipboard clipboard = new BlockArrayClipboard(region);
+        clipboard.setOrigin(new Vector(0, 0, 0));
+        clipboard.setBlock(new Vector(0, 0, 0), new BaseBlock(STONE));
+        // (1,0,0) remains AIR
+        clipboard.setBlock(new Vector(2, 0, 0), new BaseBlock(DIRT));
+        session.setClipboard(new ClipboardHolder(clipboard, worldData));
+        session.setClipboardName("test_schem");
+    }
+
+    private static String key(Vector v) {
+        return v.getBlockX() + "," + v.getBlockY() + "," + v.getBlockZ();
+    }
+
+    private BaseBlock getWorldBlock(Vector v) {
+        BaseBlock b = worldBlocks.get(key(v));
+        return b != null ? b : new BaseBlock(0);
+    }
+
+    private void setWorldBlock(Vector v, BaseBlock b) {
+        worldBlocks.put(key(v), new BaseBlock(b));
+    }
+
+    private EditSession newEditSession() {
+        EditSession es = TestEditSessions.create(world);
+        es.enableQueue();
+        return es;
+    }
+
+    @Test
+    public void buildWithoutActivePreviewReportsErrorAndWritesNothing() throws Exception {
+        EditSession es = newEditSession();
+        PreviewCommands.build(worldEdit, player, session, es, false, false);
+        es.flushQueue();
+
+        verify(player).printError(contains("No active schematic preview"));
+        assertTrue(worldBlocks.isEmpty());
+    }
+
+    @Test
+    public void buildPlacesAtMovedPreviewAnchorInsteadOfPlayerPositionAndClearsPreview() throws Exception {
+        PreviewCommands.turnOn(worldEdit, player, session);
+        assertTrue(session.hasActivePreview());
+        assertEquals(
+            new Vector(0, 64, 0),
+            session.getPreviewState()
+                .getAnchor());
+
+        PreviewCommands.moveBy(worldEdit, player, session, 100, 10, -20, false);
+        assertEquals(
+            new Vector(100, 74, -20),
+            session.getPreviewState()
+                .getAnchor());
+
+        // Pre-populate target cell at (100, 74, -19) to verify -a ignores air
+        setWorldBlock(new Vector(100, 74, -19), new BaseBlock(GLASS));
+
+        // Rotate +90° (clockwise around Y: +X -> +Z)
+        PreviewCommands.rotateY(worldEdit, player, session, 90, false);
+        assertTrue(
+            session.getClipboard()
+                .getTransform() instanceof AffineTransform);
+
+        EditSession es = newEditSession();
+        PreviewCommands.build(worldEdit, player, session, es, true, true);
+        es.flushQueue();
+
+        assertEquals(STONE, getWorldBlock(new Vector(100, 74, -20)).getType());
+        assertEquals(GLASS, getWorldBlock(new Vector(100, 74, -19)).getType());
+        assertEquals(DIRT, getWorldBlock(new Vector(100, 74, -18)).getType());
+        assertEquals(0, getWorldBlock(new Vector(2, 64, 0)).getType());
+
+        Region selected = session.getRegionSelector(world)
+            .getRegion();
+        assertEquals(new Vector(100, 74, -20), selected.getMinimumPoint());
+        assertEquals(new Vector(100, 74, -18), selected.getMaximumPoint());
+
+        assertFalse(session.hasActivePreview());
+        verify(syncHandler).clearClientPreview(player);
+    }
+
+    @Test
+    public void rotateAndFlipKeepFlatAffineTransformAndResetClearsToIdentity() throws Exception {
+        PreviewCommands.turnOn(worldEdit, player, session);
+        PreviewCommands.rotateY(worldEdit, player, session, 90, false);
+        assertTrue(
+            session.getClipboard()
+                .getTransform() instanceof AffineTransform);
+
+        PreviewCommands.flipAxis(worldEdit, player, session, 0, false);
+        assertTrue(
+            session.getClipboard()
+                .getTransform() instanceof AffineTransform);
+
+        // World E/W flip after +90° rotation flips X (still 0 because blocks sit on Z axis after +90°),
+        // then +90° rotation moves (0,0,2) -> (-2,0,0)
+        PreviewCommands.rotateY(worldEdit, player, session, 90, false);
+        assertTrue(
+            session.getClipboard()
+                .getTransform() instanceof AffineTransform);
+        Vector mapped = session.getClipboard()
+            .getTransform()
+            .apply(new Vector(2, 0, 0));
+        assertEquals(new Vector(-2, 0, 0), mapped.round());
+
+        PreviewCommands.resetTransform(worldEdit, player, session, false);
+        assertTrue(
+            session.getClipboard()
+                .getTransform() instanceof Identity);
+        verify(syncHandler, times(5)).syncFullPreview(player, session);
+    }
+
+    @Test
+    public void movePosHereAndClearUpdateAnchorAndClearState() throws Exception {
+        PreviewCommands.turnOn(worldEdit, player, session);
+        assertNotNull(session.getPreviewState());
+
+        PreviewCommands.setPosition(worldEdit, player, session, 50, 80, -30, false);
+        assertEquals(
+            new Vector(50, 80, -30),
+            session.getPreviewState()
+                .getAnchor());
+
+        doReturn(new Vector(-12, 70, 44)).when(session)
+            .getPlacementPosition(player);
+        PreviewCommands.moveHere(worldEdit, player, session, false);
+        assertEquals(
+            new Vector(-12, 70, 44),
+            session.getPreviewState()
+                .getAnchor());
+        verify(syncHandler, times(2)).syncPreviewAnchor(player, session);
+
+        PreviewCommands.clearPreview(worldEdit, player, session, true);
+        assertFalse(session.hasActivePreview());
+        assertNull(session.getPreviewState());
+        verify(syncHandler).clearClientPreview(player);
+
+        // Toggle when clipboard is empty opens the schematic browser
+        session.setClipboard(null);
+        PreviewCommands.toggle(worldEdit, player, session);
+        verify(syncHandler, never()).syncFullPreview(player, null);
+        verify(syncHandler).openPreviewGui(player, PreviewSyncHandler.GUI_BROWSER);
+    }
+}

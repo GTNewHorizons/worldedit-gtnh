@@ -37,7 +37,7 @@ public final class WorldEditConfig {
 
     /** Every category of the file. */
     static final Class<?>[] CATEGORIES = { General.class, Permissions.class, Limits.class, Tools.class, Files.class,
-        Placement.class };
+        Placement.class, Preview.class };
 
     private WorldEditConfig() {}
 
@@ -273,5 +273,30 @@ public final class WorldEditConfig {
         @Config.DefaultStringList({})
         @Config.RequiresMcRestart
         public static String[] notNaturalTerrainBlocks;
+    }
+
+    @Config(
+        modid = ForgeWorldEdit.MOD_ID,
+        category = "preview",
+        configSubDirectory = ForgeWorldEdit.MOD_ID,
+        filename = FILE_NAME)
+    public static final class Preview {
+
+        @Config.Comment("Automatically show the 3D schematic preview when loading a schematic with //schem load.")
+        @Config.DefaultBoolean(true)
+        @Config.Reloadable(RELOAD)
+        public static boolean autoPreviewOnLoad;
+
+        @Config.Comment("Maximum bounding-box volume (in blocks) to transmit for full 3D block preview; larger schematics fall back to wireframe bounding box.")
+        @Config.DefaultInt(16777216)
+        @Config.RangeInt(min = 0)
+        @Config.Reloadable(RELOAD)
+        public static int maxPreviewBlocks;
+
+        @Config.Comment("Default hologram opacity percentage (20-100) for the client schematic preview.")
+        @Config.DefaultInt(70)
+        @Config.RangeInt(min = 20, max = 100)
+        @Config.Reloadable(RELOAD)
+        public static int defaultOpacity;
     }
 }

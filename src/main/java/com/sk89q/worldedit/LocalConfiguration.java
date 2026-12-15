@@ -78,6 +78,9 @@ public abstract class LocalConfiguration {
     public int butcherDefaultRadius = -1;
     public int butcherMaxRadius = -1;
     public boolean allowSymlinks = false;
+    public boolean autoPreviewOnLoad = true;
+    public int maxPreviewBlocks = 16777216;
+    public int previewDefaultOpacity = 70;
 
     /**
      * Load the configuration.

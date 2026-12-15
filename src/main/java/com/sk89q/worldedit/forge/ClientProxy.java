@@ -16,6 +16,15 @@
 
 package com.sk89q.worldedit.forge;
 
+import net.minecraftforge.common.MinecraftForge;
+
+import com.sk89q.worldedit.forge.preview.client.ClientPreviewManager;
+import com.sk89q.worldedit.forge.preview.client.PreviewRenderer;
+import com.sk89q.worldedit.forge.preview.net.PacketOpenPreviewGui;
+import com.sk89q.worldedit.forge.preview.net.PacketPreviewAnchor;
+import com.sk89q.worldedit.forge.preview.net.PacketPreviewChunk;
+import com.sk89q.worldedit.forge.preview.net.PacketSchematicList;
+
 import cpw.mods.fml.common.FMLCommonHandler;
 
 public class ClientProxy extends CommonProxy {
@@ -26,6 +35,34 @@ public class ClientProxy extends CommonProxy {
         FMLCommonHandler.instance()
             .bus()
             .register(new KeyHandler());
+        FMLCommonHandler.instance()
+            .bus()
+            .register(ClientPreviewManager.getInstance());
+        MinecraftForge.EVENT_BUS.register(new PreviewRenderer());
+    }
+
+    @Override
+    public void onSchematicListPacket(PacketSchematicList packet) {
+        ClientPreviewManager.getInstance()
+            .handleSchematicList(packet);
+    }
+
+    @Override
+    public void onPreviewChunkPacket(PacketPreviewChunk packet) {
+        ClientPreviewManager.getInstance()
+            .handlePreviewChunk(packet);
+    }
+
+    @Override
+    public void onPreviewAnchorPacket(PacketPreviewAnchor packet) {
+        ClientPreviewManager.getInstance()
+            .handlePreviewAnchor(packet);
+    }
+
+    @Override
+    public void onOpenPreviewGuiPacket(PacketOpenPreviewGui packet) {
+        ClientPreviewManager.getInstance()
+            .handleOpenGui(packet.getGuiMode());
     }
 
 }

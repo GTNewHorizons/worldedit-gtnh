@@ -48,6 +48,7 @@ import com.sk89q.worldedit.regions.RegionSelector;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.regions.selector.RegionSelectorType;
 import com.sk89q.worldedit.session.ClipboardHolder;
+import com.sk89q.worldedit.session.SchematicPreviewState;
 import com.sk89q.worldedit.session.request.Request;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.snapshot.Snapshot;
@@ -74,6 +75,8 @@ public class LocalSession {
     private transient LinkedList<EditSession> history = new LinkedList<EditSession>();
     private transient int historyPointer = 0;
     private transient ClipboardHolder clipboard;
+    private transient String clipboardName;
+    private transient SchematicPreviewState previewState;
     private transient int clipboardRequests;
     private transient int loadingRequest;
     private transient int historyHolds;
@@ -409,6 +412,58 @@ public class LocalSession {
      */
     public void setClipboard(@Nullable ClipboardHolder clipboard) {
         this.clipboard = clipboard;
+        if (clipboard == null) {
+            clearPreview();
+            this.clipboardName = null;
+        }
+    }
+
+    /**
+     * Gets the active schematic preview state, or {@code null} if none has been initialized.
+     */
+    @Nullable
+    public SchematicPreviewState getPreviewState() {
+        return previewState;
+    }
+
+    /**
+     * Sets the schematic preview state.
+     */
+    public void setPreviewState(@Nullable SchematicPreviewState previewState) {
+        this.previewState = previewState;
+    }
+
+    /**
+     * Returns {@code true} if this session has a clipboard and an active preview.
+     */
+    public boolean hasActivePreview() {
+        return previewState != null && previewState.isActive() && clipboard != null;
+    }
+
+    /**
+     * Deactivates and clears any active schematic preview.
+     */
+    public void clearPreview() {
+        if (previewState != null) {
+            previewState.setActive(false);
+            previewState.bumpRevision();
+        }
+        previewState = null;
+    }
+
+    /**
+     * Gets the display name of the current clipboard (such as the loaded schematic name).
+     */
+    @Nullable
+    public String getClipboardName() {
+        return clipboardName;
+    }
+
+    /**
+     * Sets the display name of the current clipboard.
+     */
+    public void setClipboardName(@Nullable String clipboardName) {
+        this.clipboardName = clipboardName;
     }
 
     /**

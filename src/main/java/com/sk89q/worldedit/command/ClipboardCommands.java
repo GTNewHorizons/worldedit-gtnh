@@ -87,12 +87,12 @@ public final class ClipboardCommands {
                                         .executes(run("worldedit.clipboard.rotate", ClipboardCommands::rotate))))));
 
         Nodes.register(dispatcher, literal("/flip", "Flip the contents of the clipboard")
-                .executes(run("worldedit.clipboard.flip", c -> flip(c.player(), c.session(), c.direction("direction", "me"))))
+                .executes(run("worldedit.clipboard.flip", c -> flip(c.worldEdit(), c.player(), c.session(), c.direction("direction", "me"))))
                 .then(word("direction")
-                        .executes(run("worldedit.clipboard.flip", c -> flip(c.player(), c.session(), c.direction("direction"))))));
+                        .executes(run("worldedit.clipboard.flip", c -> flip(c.worldEdit(), c.player(), c.session(), c.direction("direction"))))));
 
         Nodes.register(dispatcher, literal("/clearclipboard", "Clear your clipboard")
-                .executes(run("worldedit.clipboard.clear", c -> clearClipboard(c.player(), c.session()))));
+                .executes(run("worldedit.clipboard.clear", c -> clearClipboard(c.worldEdit(), c.player(), c.session()))));
     }
     // spotless:on
 
@@ -141,6 +141,14 @@ public final class ClipboardCommands {
 
                 @Override
                 public void onSuccess() {
+                    session.setClipboardName("Clipboard");
+                    if (session.hasActivePreview()) {
+                        session.getPreviewState()
+                            .setName("Clipboard");
+                        session.getPreviewState()
+                            .bumpRevision();
+                        PreviewCommands.syncFull(worldEdit, player, session);
+                    }
                     player.print(region.getArea() + " block(s) were copied.");
                 }
 
@@ -181,9 +189,23 @@ public final class ClipboardCommands {
 
         ClipboardHolder holder = session.getClipboard();
         Clipboard clipboard = holder.getClipboard();
+        Vector to = atOrigin ? clipboard.getOrigin() : session.getPlacementPosition(player);
+        pasteAt(worldEdit, player, session, editSession, to, ignoreAirBlocks, selectPasted, false, "pasted");
+    }
+
+    public static void pasteAt(WorldEdit worldEdit, Player player, LocalSession session, EditSession editSession,
+        Vector to, boolean ignoreAirBlocks, boolean selectPasted, boolean clearPreviewOnSuccess, String pastedVerb)
+        throws WorldEditException {
+
+        if (session.isLoadingClipboard()) {
+            player.printError("Your schematic is still loading. Wait for it to finish, or use //cancel.");
+            return;
+        }
+
+        ClipboardHolder holder = session.getClipboard();
+        Clipboard clipboard = holder.getClipboard();
         Region region = clipboard.getRegion();
 
-        Vector to = atOrigin ? clipboard.getOrigin() : session.getPlacementPosition(player);
         Operation operation = holder.createPaste(
             editSession,
             editSession.getWorld()
@@ -219,7 +241,12 @@ public final class ClipboardCommands {
                         selector.explainRegionAdjust(player, session);
                     }
 
-                    player.print("The clipboard has been pasted at " + to);
+                    if (clearPreviewOnSuccess) {
+                        session.clearPreview();
+                        PreviewCommands.clearClient(worldEdit, player);
+                    }
+
+                    player.print("The clipboard has been " + pastedVerb + " at " + to);
                 }
 
                 @Override
@@ -248,12 +275,17 @@ public final class ClipboardCommands {
         holder.setTransform(
             holder.getTransform()
                 .combine(transform));
+        if (session.hasActivePreview()) {
+            session.getPreviewState()
+                .bumpRevision();
+            PreviewCommands.syncFull(call.worldEdit(), player, session);
+        }
         player.print("The clipboard copy has been rotated.");
     }
 
-    private static void flip(Player player, LocalSession session, Vector direction) throws WorldEditException {
+    private static void flip(WorldEdit worldEdit, Player player, LocalSession session, Vector direction)
+        throws WorldEditException {
         ClipboardHolder holder = session.getClipboard();
-        Clipboard clipboard = holder.getClipboard();
         AffineTransform transform = new AffineTransform();
         transform = transform.scale(
             direction.positive()
@@ -262,12 +294,21 @@ public final class ClipboardCommands {
         holder.setTransform(
             holder.getTransform()
                 .combine(transform));
+        if (session.hasActivePreview()) {
+            session.getPreviewState()
+                .bumpRevision();
+            PreviewCommands.syncFull(worldEdit, player, session);
+        }
         player.print("The clipboard copy has been flipped.");
     }
 
-    private static void clearClipboard(Player player, LocalSession session) throws WorldEditException {
+    private static void clearClipboard(WorldEdit worldEdit, Player player, LocalSession session)
+        throws WorldEditException {
         session.nextClipboardRequest();
         session.setClipboard(null);
+        session.clearPreview();
+        session.setClipboardName(null);
+        PreviewCommands.clearClient(worldEdit, player);
         player.print("Clipboard cleared.");
     }
 }

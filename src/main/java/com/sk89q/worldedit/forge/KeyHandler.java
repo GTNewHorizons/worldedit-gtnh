@@ -17,11 +17,14 @@
 package com.sk89q.worldedit.forge;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.settings.GameSettings;
 import net.minecraft.client.settings.KeyBinding;
 
 import org.lwjgl.input.Keyboard;
 
 import com.sk89q.worldedit.forge.gui.GuiHandler;
+import com.sk89q.worldedit.forge.preview.client.ClientPreviewManager;
+import com.sk89q.worldedit.session.PreviewSyncHandler;
 
 import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -29,17 +32,48 @@ import cpw.mods.fml.common.gameevent.InputEvent.KeyInputEvent;
 
 public class KeyHandler {
 
-    private static Minecraft mc = Minecraft.getMinecraft();
-    private static KeyBinding mainKey = new KeyBinding("WorldEdit Reference", Keyboard.KEY_L, "WorldEdit");
+    private static final Minecraft mc = Minecraft.getMinecraft();
+    private static final KeyBinding mainKey = new KeyBinding("WorldEdit Reference", Keyboard.KEY_L, "WorldEdit");
+    private static final KeyBinding schematicViewerKey = new KeyBinding(
+        "Schematic Viewer",
+        Keyboard.KEY_V,
+        "WorldEdit");
+    private static final KeyBinding togglePreviewKey = new KeyBinding(
+        "Toggle Schematic Preview",
+        Keyboard.KEY_NONE,
+        "WorldEdit");
 
     public KeyHandler() {
         ClientRegistry.registerKeyBinding(mainKey);
+        ClientRegistry.registerKeyBinding(schematicViewerKey);
+        ClientRegistry.registerKeyBinding(togglePreviewKey);
+    }
+
+    public static String getSchematicViewerKeyDisplay() {
+        try {
+            return GameSettings.getKeyDisplayString(schematicViewerKey.getKeyCode());
+        } catch (Throwable ignored) {
+            return "V";
+        }
     }
 
     @SubscribeEvent
     public void onKey(KeyInputEvent evt) {
-        if (mc.thePlayer != null && mc.theWorld != null && mainKey.isPressed()) {
+        if (mc.thePlayer == null || mc.theWorld == null) {
+            return;
+        }
+        if (mainKey.isPressed()) {
             mc.thePlayer.openGui(ForgeWorldEdit.inst, GuiHandler.REFERENCE_ID, mc.theWorld, 0, 0, 0);
+        }
+        if (schematicViewerKey.isPressed()) {
+            boolean shift = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
+            int mode = shift ? PreviewSyncHandler.GUI_BROWSER : PreviewSyncHandler.GUI_SMART;
+            ClientPreviewManager.getInstance()
+                .openGui(mode);
+        }
+        if (togglePreviewKey.isPressed()) {
+            ClientPreviewManager.getInstance()
+                .toggleVisibility();
         }
     }
 
