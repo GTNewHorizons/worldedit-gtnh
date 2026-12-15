@@ -22,6 +22,7 @@ import javax.annotation.Nullable;
 
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.item.Item;
+import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
@@ -29,8 +30,13 @@ import net.minecraft.network.play.server.S3FPacketCustomPayload;
 import net.minecraft.util.ChatComponentText;
 
 import com.sk89q.util.StringUtil;
+import com.sk89q.worldedit.NotABlockException;
 import com.sk89q.worldedit.Vector;
+import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.WorldVector;
+import com.sk89q.worldedit.blocks.BaseBlock;
+import com.sk89q.worldedit.blocks.BlockType;
+import com.sk89q.worldedit.blocks.TileEntityIds;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.extension.platform.AbstractPlayerActor;
 import com.sk89q.worldedit.internal.cui.CUIEvent;
@@ -59,6 +65,28 @@ public class ForgePlayer extends AbstractPlayerActor {
     public int getItemInHand() {
         ItemStack is = this.player.getCurrentEquippedItem();
         return is == null ? 0 : Item.getIdFromItem(is.getItem());
+    }
+
+    @Override
+    public BaseBlock getBlockInHand() throws WorldEditException {
+        ItemStack stack = player.getCurrentEquippedItem();
+        if (stack == null || !(stack.getItem() instanceof ItemBlock)) {
+            return super.getBlockInHand();
+        }
+
+        int id = getItemInHand();
+        TileEntityIds ids = BlockType.getTileEntityIds();
+        if (ids != null && ids.covers(id)) {
+            BaseBlock block = ids.create(id, stack.getItemDamage(), this);
+            if (block == null) {
+                throw new NotABlockException(id);
+            }
+            return block;
+        }
+
+        int data = stack.getItem()
+            .getMetadata(stack.getItemDamage());
+        return new BaseBlock(id, data >= 0 && data <= BaseBlock.MAX_DATA ? data : 0);
     }
 
     @Override

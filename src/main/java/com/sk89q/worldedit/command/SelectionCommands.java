@@ -38,6 +38,7 @@ import com.sk89q.worldedit.Vector2D;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.blocks.BaseBlock;
 import com.sk89q.worldedit.blocks.BlockType;
+import com.sk89q.worldedit.blocks.TileEntityIdBlock;
 import com.sk89q.worldedit.command.brigadier.CommandCall;
 import com.sk89q.worldedit.command.brigadier.CommandFailure;
 import com.sk89q.worldedit.command.brigadier.LogMode;
@@ -607,29 +608,31 @@ public final class SelectionCommands {
 
         if (useData) {
             for (Countable<BaseBlock> c : distributionData) {
-                String name = BlockType.fromID(
-                    c.getID()
-                        .getId())
-                    .getName();
+                BaseBlock block = c.getID();
+                String name = BlockType.nameOf(block.getType());
+                int data = block.getData();
+                if (block instanceof TileEntityIdBlock) {
+                    data = ((TileEntityIdBlock) block).getTileEntityId();
+                    String machine = BlockType.getTileEntityIds()
+                        .getName(data);
+                    name = machine != null ? machine : name;
+                }
                 String str = String.format(
                     "%-7s (%.3f%%) %s #%d:%d",
                     String.valueOf(c.getAmount()),
                     c.getAmount() / (double) size * 100,
-                    name == null ? "Unknown" : name,
-                    c.getID()
-                        .getType(),
-                    c.getID()
-                        .getData());
+                    name,
+                    block.getType(),
+                    data);
                 player.print(str);
             }
         } else {
             for (Countable<Integer> c : distribution) {
-                BlockType block = BlockType.fromID(c.getID());
                 String str = String.format(
                     "%-7s (%.3f%%) %s #%d",
                     String.valueOf(c.getAmount()),
                     c.getAmount() / (double) size * 100,
-                    block == null ? "Unknown" : block.getName(),
+                    BlockType.nameOf(c.getID()),
                     c.getID());
                 player.print(str);
             }

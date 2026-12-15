@@ -39,6 +39,7 @@ import javax.annotation.Nullable;
 import com.sk89q.worldedit.blocks.BaseBlock;
 import com.sk89q.worldedit.blocks.BlockID;
 import com.sk89q.worldedit.blocks.BlockType;
+import com.sk89q.worldedit.blocks.TileEntityIdBlock;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.entity.Entity;
 import com.sk89q.worldedit.event.extent.EditSessionEvent;
@@ -1953,6 +1954,7 @@ public class EditSession implements Extent {
                 } else {
                     Countable<Integer> c = new Countable<Integer>(id, 1);
                     map.put(id, c);
+                    distribution.add(c);
                 }
             }
         }
@@ -1961,6 +1963,11 @@ public class EditSession implements Extent {
         // Collections.reverse(distribution);
 
         return distribution;
+    }
+
+    private static BaseBlock distributionKey(BaseBlock lazy) {
+        BaseBlock identified = TileEntityIdBlock.of(lazy);
+        return identified != lazy ? identified : new BaseBlock(lazy.getType(), lazy.getData());
     }
 
     /**
@@ -1992,7 +1999,7 @@ public class EditSession implements Extent {
                         Vector pt = new Vector(x, y, z);
 
                         BaseBlock lazy = getLazyBlock(pt);
-                        BaseBlock blk = new BaseBlock(lazy.getType(), lazy.getData());
+                        BaseBlock blk = distributionKey(lazy);
 
                         if (map.containsKey(blk)) {
                             map.get(blk)
@@ -2008,7 +2015,7 @@ public class EditSession implements Extent {
         } else {
             for (Vector pt : region) {
                 BaseBlock lazy = getLazyBlock(pt);
-                BaseBlock blk = new BaseBlock(lazy.getType(), lazy.getData());
+                BaseBlock blk = distributionKey(lazy);
 
                 if (map.containsKey(blk)) {
                     map.get(blk)
@@ -2016,6 +2023,7 @@ public class EditSession implements Extent {
                 } else {
                     Countable<BaseBlock> c = new Countable<BaseBlock>(blk, 1);
                     map.put(blk, c);
+                    distribution.add(c);
                 }
             }
         }

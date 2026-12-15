@@ -23,6 +23,8 @@ decorates them, and leaves the blocks outside your selection untouched, chests i
 - **Tile entities:** GregTech machines, chests and other blocks with stored data are copied, pasted and undone with
   their contents, and replacing them doesn't spill their inventories on the ground.
 - **EndlessIDs:** block IDs and metadata above the vanilla limits work, as in `//set 3034:824`.
+- **GregTech machines:** machine IDs work as in `/give`: `//set 2417:38` places UV Dynamo Hatches, and `//replace`,
+  `//count` and masks tell machines apart.
 - **Attached blocks:** torches, doors, ProjectRed wires and gates, AE2 cables with covers and other ForgeMultipart
   blocks are placed after the blocks they sit on and removed before them, so nothing pops off or gets duplicated.
 - **Fluids, plants and terrain:** modded fluids are drained by `//drain`, brushes aim through modded plants, and

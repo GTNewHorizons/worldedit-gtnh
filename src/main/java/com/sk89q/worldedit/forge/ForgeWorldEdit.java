@@ -50,6 +50,7 @@ import com.sk89q.worldedit.forge.compat.ArchitectureCraftBlockTransformHook;
 import com.sk89q.worldedit.forge.compat.CarpentersBlocksBlockTransformHook;
 import com.sk89q.worldedit.forge.compat.ForgeMultipartCompat;
 import com.sk89q.worldedit.forge.compat.ForgeMultipartExistsCompat;
+import com.sk89q.worldedit.forge.compat.GregTechMachineIds;
 import com.sk89q.worldedit.forge.compat.ModRotationBlockTransformHook;
 import com.sk89q.worldedit.forge.compat.NoForgeMultipartCompat;
 import com.sk89q.worldedit.forge.compat.ServerUtilitiesPermissionsProvider;
@@ -190,6 +191,8 @@ public class ForgeWorldEdit {
         BlockType
             .setModdedProperties(new ForgeBlockProperties(config.naturalTerrainBlocks, config.notNaturalTerrainBlocks));
 
+        BlockType.setTileEntityIds(Loader.isModLoaded("gregtech") ? new GregTechMachineIds() : null);
+
         lightingScheduler = new ForgeLightingScheduler();
         lightingScheduler.register();
         WorldEdit.getInstance()
@@ -228,6 +231,7 @@ public class ForgeWorldEdit {
         // Only now: the edits finished above still needed these to order modded blocks.
         BlockType.setPlacementRules(null);
         BlockType.setModdedProperties(null);
+        BlockType.setTileEntityIds(null);
 
         if (lightingScheduler != null) {
             lightingScheduler.shutdown();

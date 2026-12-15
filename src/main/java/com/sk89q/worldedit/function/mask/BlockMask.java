@@ -27,6 +27,8 @@ import javax.annotation.Nullable;
 
 import com.sk89q.worldedit.Vector;
 import com.sk89q.worldedit.blocks.BaseBlock;
+import com.sk89q.worldedit.blocks.Blocks;
+import com.sk89q.worldedit.blocks.TileEntityIdBlock;
 import com.sk89q.worldedit.extent.Extent;
 
 /**
@@ -41,6 +43,7 @@ import com.sk89q.worldedit.extent.Extent;
 public class BlockMask extends AbstractExtentMask {
 
     private final Set<BaseBlock> blocks = new HashSet<BaseBlock>();
+    private boolean hasTileEntityIds;
 
     /**
      * Create a new block mask.
@@ -50,8 +53,7 @@ public class BlockMask extends AbstractExtentMask {
      */
     public BlockMask(Extent extent, Collection<BaseBlock> blocks) {
         super(extent);
-        checkNotNull(blocks);
-        this.blocks.addAll(blocks);
+        add(blocks);
     }
 
     /**
@@ -69,9 +71,12 @@ public class BlockMask extends AbstractExtentMask {
      *
      * @param blocks a list of blocks
      */
-    public void add(Collection<BaseBlock> blocks) {
+    public final void add(Collection<BaseBlock> blocks) {
         checkNotNull(blocks);
         this.blocks.addAll(blocks);
+        for (BaseBlock block : blocks) {
+            hasTileEntityIds |= block instanceof TileEntityIdBlock;
+        }
     }
 
     /**
@@ -95,6 +100,9 @@ public class BlockMask extends AbstractExtentMask {
     @Override
     public boolean test(Vector vector) {
         BaseBlock block = getExtent().getBlock(vector);
+        if (hasTileEntityIds) {
+            return Blocks.containsFuzzy(blocks, block);
+        }
         return blocks.contains(block) || blocks.contains(new BaseBlock(block.getType(), -1));
     }
 

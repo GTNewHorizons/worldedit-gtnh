@@ -95,7 +95,7 @@ public final class CommandInput {
     public static Set<Integer> blockIds(Player player, String list, boolean allAllowed) throws WorldEditException {
         Set<Integer> blocks = new HashSet<Integer>();
         for (String id : list.split(",")) {
-            blocks.add(block(player, id, allAllowed, false).getType());
+            blocks.add(block(player, id, allAllowed, true).getType());
         }
         return blocks;
     }

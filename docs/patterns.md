@@ -13,9 +13,24 @@ A block is written by name or by ID, optionally with a data value after a colon.
 | `wool:14` | Red wool: wool with data value 14 |
 | `oak_stairs` | Underscores count as spaces in a name |
 | `hand` | The block you are holding |
-| `pos1` | The block at position 1 of your selection |
+| `pos1` | The block at position 1 of your selection, with its contents and settings |
+| `2417:38` | A GregTech machine, see [below](#gregtech-machines) |
 
 To find a name or ID, use [`//searchitem`](commands/searchitem.md), or bind the [`//tool info`](commands/tool-info.md) tool and click a block in the world.
+
+## GregTech machines
+
+All GregTech machines, pipes and cables are the same block. For that block, the number after the colon is the machine ID, the one `/give` uses and tooltips show, and not a data value:
+
+```
+//set 2417:38
+//replace 2417:71 2417:72
+//count 2417:38
+```
+
+The block ID can be different in your world, `gregtech:gt.blockmachines:38` always works. Machines are placed empty, belong to you and face you. Pipes and cables are placed without connections. On an ME network with a Security Terminal, place ME hatches and buses by hand: ones placed by ID have no owner on the network.
+
+When you say what to search for, `2417` alone matches every machine, and `2417:0` matches blocks that lost their machine. To place a copy of a machine with its contents and settings, use `pos1` or the clipboard.
 
 ## Patterns
 
