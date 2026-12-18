@@ -361,6 +361,11 @@ public class BaseBlock extends Block implements TileEntityBlock {
             return false;
         }
 
+        if (o instanceof TileEntityIdBlock) {
+            // Its equals only accepts another one, and both have to agree
+            return false;
+        }
+
         final BaseBlock otherBlock = (BaseBlock) o;
 
         return getType() == otherBlock.getType() && getData() == otherBlock.getData();

@@ -28,5 +28,6 @@ Flags go right after the command, before the arguments.
 |---|---|
 | `//count stone` | Count stone of any data value. |
 | `//count wool:14,wool:11` | Count red and blue wool. |
+| `//count -d hand` | Count the block you hold, such as one kind of [GregTech machine](../patterns.md#gregtech-machines). Without `-d`, every machine or every color of wool is counted. |
 
 [All commands](../README.md)

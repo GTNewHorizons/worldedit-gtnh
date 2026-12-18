@@ -25,6 +25,7 @@ import com.sk89q.worldedit.blocks.BlockType;
 import com.sk89q.worldedit.blocks.ClothColor;
 import com.sk89q.worldedit.blocks.MobSpawnerBlock;
 import com.sk89q.worldedit.blocks.NoteBlock;
+import com.sk89q.worldedit.blocks.TileEntityIdBlock;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Platform;
@@ -73,6 +74,15 @@ public class QueryTool implements BlockTool {
                     clicked.toVector()
                         .add(0, 1, 0))
                 + ")");
+
+        BaseBlock identified = TileEntityIdBlock.of(block);
+        if (identified instanceof TileEntityIdBlock) {
+            int id = ((TileEntityIdBlock) identified).getTileEntityId();
+            String name = BlockType.getTileEntityIds()
+                .getName(id);
+            player.printRaw(
+                "\u00A7e" + "Machine: " + block.getType() + ":" + id + " (" + (name != null ? name : "Unknown") + ")");
+        }
 
         if (block instanceof MobSpawnerBlock) {
             player.printRaw("\u00A7e" + "Mob Type: " + ((MobSpawnerBlock) block).getMobType());

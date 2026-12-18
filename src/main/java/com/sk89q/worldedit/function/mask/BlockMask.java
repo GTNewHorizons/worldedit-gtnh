@@ -27,6 +27,9 @@ import javax.annotation.Nullable;
 
 import com.sk89q.worldedit.Vector;
 import com.sk89q.worldedit.blocks.BaseBlock;
+import com.sk89q.worldedit.blocks.BlockType;
+import com.sk89q.worldedit.blocks.Blocks;
+import com.sk89q.worldedit.blocks.TileEntityIds;
 import com.sk89q.worldedit.extent.Extent;
 
 /**
@@ -95,6 +98,11 @@ public class BlockMask extends AbstractExtentMask {
     @Override
     public boolean test(Vector vector) {
         BaseBlock block = getExtent().getBlock(vector);
+        TileEntityIds ids = BlockType.getTileEntityIds();
+        if (ids != null && ids.covers(block.getType())) {
+            // The block's data value doesn't tell machines apart, the ID in its tile entity does
+            return Blocks.containsFuzzy(blocks, block);
+        }
         return blocks.contains(block) || blocks.contains(new BaseBlock(block.getType(), -1));
     }
 

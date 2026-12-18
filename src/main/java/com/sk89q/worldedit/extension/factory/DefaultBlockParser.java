@@ -28,6 +28,8 @@ import com.sk89q.worldedit.blocks.MobSpawnerBlock;
 import com.sk89q.worldedit.blocks.NoteBlock;
 import com.sk89q.worldedit.blocks.SignBlock;
 import com.sk89q.worldedit.blocks.SkullBlock;
+import com.sk89q.worldedit.blocks.TileEntityIdBlock;
+import com.sk89q.worldedit.blocks.TileEntityIds;
 import com.sk89q.worldedit.blocks.metadata.MobType;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.input.DisallowedUsageException;
@@ -62,6 +64,34 @@ class DefaultBlockParser extends InputParser<BaseBlock> {
         }
     }
 
+    /**
+     * Get a block told apart by an ID in its tile entity.
+     *
+     * @param tileEntityId the ID typed after the colon, or -1 if there is none
+     */
+    private static BaseBlock getTileEntityIdBlock(TileEntityIds ids, String input, ParserContext context, int blockId,
+        int tileEntityId) throws InputParseException {
+        boolean searching = context.isPreferringWildcard() || context.isSearching();
+        if (tileEntityId == -1) {
+            if (searching) {
+                return new BaseBlock(blockId, -1);
+            }
+            throw new NoMatchException(
+                "'" + input + "' needs the ID of the machine after a colon, such as " + blockId + ":38");
+        }
+
+        Actor actor = context.getActor();
+        BaseBlock block = ids.create(blockId, tileEntityId, actor instanceof Player ? (Player) actor : null);
+        if (block != null) {
+            return block;
+        }
+        if (searching) {
+            // Only to search for, such as 0 for blocks that lost their machine
+            return new TileEntityIdBlock(blockId, 0, null, ids.getKey(), tileEntityId);
+        }
+        throw new NoMatchException("There is no machine with the ID " + tileEntityId + " ('" + input + "')");
+    }
+
     @Override
     public BaseBlock parseFromInput(String input, ParserContext context) throws InputParseException {
         // TODO: Rewrite this entire method to use BaseBlocks and ignore BlockType, as well as to properly handle
@@ -88,10 +118,15 @@ class DefaultBlockParser extends InputParser<BaseBlock> {
 
         boolean parseDataValue = true;
 
+        // The block in hand or at position 1, when it is told apart by an ID in its tile entity
+        TileEntityIdBlock tileEntityIdBlock = null;
+
         if ("hand".equalsIgnoreCase(testId)) {
             // Get the block type from the item in the user's hand.
             final BaseBlock blockInHand = getBlockInHand(context.requireActor());
-            if (blockInHand.getClass() != BaseBlock.class) {
+            if (blockInHand instanceof TileEntityIdBlock) {
+                tileEntityIdBlock = (TileEntityIdBlock) blockInHand;
+            } else if (blockInHand.getClass() != BaseBlock.class) {
                 return blockInHand;
             }
 
@@ -109,8 +144,10 @@ class DefaultBlockParser extends InputParser<BaseBlock> {
             } catch (IncompleteRegionException e) {
                 throw new InputParseException("Your selection is not complete.");
             }
-            final BaseBlock blockInHand = world.getBlock(primaryPosition);
-            if (blockInHand.getClass() != BaseBlock.class) {
+            final BaseBlock blockInHand = TileEntityIdBlock.of(world.getBlock(primaryPosition));
+            if (blockInHand instanceof TileEntityIdBlock) {
+                tileEntityIdBlock = (TileEntityIdBlock) blockInHand;
+            } else if (blockInHand.getClass() != BaseBlock.class) {
                 return blockInHand;
             }
 
@@ -258,6 +295,15 @@ class DefaultBlockParser extends InputParser<BaseBlock> {
             && !actor.hasPermission("worldedit.anyblock")
             && worldEdit.getConfiguration().disallowedBlocks.contains(blockId)) {
             throw new DisallowedUsageException("You are not allowed to use '" + input + "'");
+        }
+
+        TileEntityIds tileEntityIds = BlockType.getTileEntityIds();
+        if (tileEntityIds != null && tileEntityIds.covers(blockId)) {
+            boolean idGiven = typeAndData.length > 1 && !typeAndData[1].isEmpty();
+            if (tileEntityIdBlock != null && !idGiven) {
+                return tileEntityIdBlock;
+            }
+            return getTileEntityIdBlock(tileEntityIds, input, context, blockId, idGiven ? data : -1);
         }
 
         if (blockType == null) {

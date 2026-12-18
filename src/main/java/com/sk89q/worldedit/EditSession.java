@@ -39,6 +39,7 @@ import javax.annotation.Nullable;
 import com.sk89q.worldedit.blocks.BaseBlock;
 import com.sk89q.worldedit.blocks.BlockID;
 import com.sk89q.worldedit.blocks.BlockType;
+import com.sk89q.worldedit.blocks.TileEntityIdBlock;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.entity.Entity;
 import com.sk89q.worldedit.event.extent.EditSessionEvent;
@@ -833,10 +834,24 @@ public class EditSession implements Extent {
      * @throws MaxChangedBlocksException thrown if too many blocks are changed
      */
     public int removeNear(Vector position, int blockType, int apothem) throws MaxChangedBlocksException {
+        return removeNear(position, new BaseBlock(blockType, -1), apothem);
+    }
+
+    /**
+     * Remove blocks nearby a given position.
+     *
+     * @param position center position of cuboid
+     * @param block    the block to match, which can have a wildcard data value or a machine ID
+     * @param apothem  an apothem of the cuboid, where the minimum is 1
+     * @return number of blocks affected
+     * @throws MaxChangedBlocksException thrown if too many blocks are changed
+     */
+    public int removeNear(Vector position, BaseBlock block, int apothem) throws MaxChangedBlocksException {
         checkNotNull(position);
+        checkNotNull(block);
         checkArgument(apothem >= 1, "apothem >= 1");
 
-        Mask mask = new FuzzyBlockMask(this, new BaseBlock(blockType, -1));
+        Mask mask = new FuzzyBlockMask(this, block);
         Vector adjustment = new Vector(1, 1, 1).multiply(apothem - 1);
         Region region = new CuboidRegion(
             getWorld(), // Causes clamping of Y range
@@ -1953,6 +1968,7 @@ public class EditSession implements Extent {
                 } else {
                     Countable<Integer> c = new Countable<Integer>(id, 1);
                     map.put(id, c);
+                    distribution.add(c);
                 }
             }
         }
@@ -1961,6 +1977,11 @@ public class EditSession implements Extent {
         // Collections.reverse(distribution);
 
         return distribution;
+    }
+
+    private static BaseBlock distributionKey(BaseBlock lazy) {
+        BaseBlock identified = TileEntityIdBlock.of(lazy);
+        return identified != lazy ? identified : new BaseBlock(lazy.getType(), lazy.getData());
     }
 
     /**
@@ -1992,7 +2013,7 @@ public class EditSession implements Extent {
                         Vector pt = new Vector(x, y, z);
 
                         BaseBlock lazy = getLazyBlock(pt);
-                        BaseBlock blk = new BaseBlock(lazy.getType(), lazy.getData());
+                        BaseBlock blk = distributionKey(lazy);
 
                         if (map.containsKey(blk)) {
                             map.get(blk)
@@ -2008,7 +2029,7 @@ public class EditSession implements Extent {
         } else {
             for (Vector pt : region) {
                 BaseBlock lazy = getLazyBlock(pt);
-                BaseBlock blk = new BaseBlock(lazy.getType(), lazy.getData());
+                BaseBlock blk = distributionKey(lazy);
 
                 if (map.containsKey(blk)) {
                     map.get(blk)
@@ -2016,6 +2037,7 @@ public class EditSession implements Extent {
                 } else {
                     Countable<BaseBlock> c = new Countable<BaseBlock>(blk, 1);
                     map.put(blk, c);
+                    distribution.add(c);
                 }
             }
         }

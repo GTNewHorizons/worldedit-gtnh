@@ -280,7 +280,7 @@ public final class UtilityCommands {
 
     private static void removeNear(CommandCall call, int requestedSize) throws Exception {
         Player player = call.player();
-        BaseBlock block = CommandInput.block(player, call.string("block"), true, false);
+        BaseBlock block = CommandInput.block(player, call.string("block"), true, true);
         int size = Math.max(1, requestedSize);
         call.worldEdit()
             .checkMaxRadius(size);
@@ -289,7 +289,7 @@ public final class UtilityCommands {
             .removeNear(
                 call.session()
                     .getPlacementPosition(player),
-                block.getType(),
+                block,
                 size);
         player.print(affected + " block(s) have been removed.");
     }
