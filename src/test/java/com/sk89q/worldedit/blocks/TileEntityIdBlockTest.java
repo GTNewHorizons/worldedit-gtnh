@@ -30,10 +30,13 @@ import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.input.NoMatchException;
 import com.sk89q.worldedit.extension.input.ParserContext;
+import com.sk89q.worldedit.extent.ChangeSetExtent;
 import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.extent.reorder.MultiStageReorder;
 import com.sk89q.worldedit.function.mask.BlockMask;
 import com.sk89q.worldedit.function.mask.FuzzyBlockMask;
+import com.sk89q.worldedit.history.change.Change;
+import com.sk89q.worldedit.history.changeset.ChangeSet;
 import com.sk89q.worldedit.world.World;
 
 public class TileEntityIdBlockTest {
@@ -56,6 +59,10 @@ public class TileEntityIdBlockTest {
 
     private static BaseBlock placed(int id) {
         return new BaseBlock(MACHINES, WRENCH_LEVEL, nbt(id));
+    }
+
+    private static TileEntityIdBlock created(int id) {
+        return new TileEntityIdBlock(MACHINES, WRENCH_LEVEL, nbt(id), "mID", id);
     }
 
     @Before
@@ -239,10 +246,84 @@ public class TileEntityIdBlockTest {
         when(extent.getLazyBlock(any(Vector.class))).thenReturn(placed(DYNAMO_UV));
         MultiStageReorder reorder = new MultiStageReorder(extent, true);
 
-        BaseBlock uv = new TileEntityIdBlock(MACHINES, WRENCH_LEVEL, nbt(DYNAMO_UV), "mID", DYNAMO_UV);
-        BaseBlock zpm = new TileEntityIdBlock(MACHINES, WRENCH_LEVEL, nbt(DYNAMO_ZPM), "mID", DYNAMO_ZPM);
+        assertTrue(reorder.setBlock(new Vector(0, 0, 0), created(DYNAMO_ZPM)));
+        assertFalse(reorder.setBlock(new Vector(1, 0, 0), created(DYNAMO_UV)));
+        // Writing the same machine would only empty it
+        assertEquals(1, reorder.pendingBlockCount());
+    }
 
-        assertTrue(reorder.setBlock(new Vector(0, 0, 0), zpm));
-        assertFalse(reorder.setBlock(new Vector(1, 0, 0), uv));
+    @Test
+    public void theSameMachineIsLeftAsItIs() throws Exception {
+        Extent world = mock(Extent.class);
+        when(world.getBlock(any(Vector.class))).thenReturn(placed(DYNAMO_UV));
+        when(world.setBlock(any(Vector.class), any(BaseBlock.class))).thenReturn(true);
+        ChangeSet history = mock(ChangeSet.class);
+        ChangeSetExtent extent = new ChangeSetExtent(world, history);
+
+        assertFalse(extent.setBlock(Vector.ZERO, created(DYNAMO_UV)));
+        verify(history, never()).add(any(Change.class));
+        verify(world, never()).setBlock(any(Vector.class), any(BaseBlock.class));
+
+        assertTrue(extent.setBlock(Vector.ZERO, created(DYNAMO_ZPM)));
+        verify(history).add(any(Change.class));
+    }
+
+    @Test
+    public void searchesFindMachinesWhatever() throws Exception {
+        // What //count -d and //replacenear -f use: a block without a data value means data value 0
+        ParserContext context = context(false);
+        context.setSearching(true);
+        BaseBlock any = WorldEdit.getInstance()
+            .getBlockFactory()
+            .parseFromInput("2417", context);
+        BaseBlock lost = WorldEdit.getInstance()
+            .getBlockFactory()
+            .parseFromInput("2417:0", context);
+
+        assertMatches(true, Collections.singleton(any), placed(DYNAMO_UV));
+        assertMatches(true, Collections.singleton(lost), new BaseBlock(MACHINES, DYNAMO_UV));
+        assertMatches(false, Collections.singleton(lost), placed(DYNAMO_UV));
+        assertEquals(
+            0,
+            WorldEdit.getInstance()
+                .getBlockFactory()
+                .parseFromInput("35", context)
+                .getData());
+    }
+
+    @Test
+    public void equalityAgreesBothWays() {
+        BaseBlock uv = TileEntityIdBlock.of(placed(DYNAMO_UV));
+        BaseBlock zpm = TileEntityIdBlock.of(placed(DYNAMO_ZPM));
+        BaseBlock plain = new BaseBlock(MACHINES, WRENCH_LEVEL);
+
+        assertFalse(uv.equals(plain));
+        assertFalse(plain.equals(uv));
+        assertEquals(3, new HashSet<BaseBlock>(Arrays.asList(uv, plain, zpm)).size());
+        assertEquals(3, new HashSet<BaseBlock>(Arrays.asList(plain, uv, zpm)).size());
+    }
+
+    @Test
+    public void blocksThatLostTheirMachineAreCountedTogether() {
+        // //set 2417:38 used to place data value 38 without a machine
+        BaseBlock a = TileEntityIdBlock.of(new BaseBlock(MACHINES, DYNAMO_UV));
+        BaseBlock b = TileEntityIdBlock.of(new BaseBlock(MACHINES, DYNAMO_ZPM));
+
+        assertEquals(a, b);
+        assertEquals(a.hashCode(), b.hashCode());
+    }
+
+    @Test
+    public void machinesAddedToAMaskLaterAreToldApart() {
+        Extent extent = mock(Extent.class);
+        when(extent.getBlock(any(Vector.class))).thenReturn(placed(DYNAMO_ZPM));
+        BlockMask mask = new BlockMask(extent);
+
+        mask.getBlocks()
+            .add(created(DYNAMO_UV));
+        assertFalse(mask.test(Vector.ZERO));
+        mask.getBlocks()
+            .add(created(DYNAMO_ZPM));
+        assertTrue(mask.test(Vector.ZERO));
     }
 }

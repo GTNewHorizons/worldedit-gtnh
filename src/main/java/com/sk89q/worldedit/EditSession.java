@@ -834,10 +834,24 @@ public class EditSession implements Extent {
      * @throws MaxChangedBlocksException thrown if too many blocks are changed
      */
     public int removeNear(Vector position, int blockType, int apothem) throws MaxChangedBlocksException {
+        return removeNear(position, new BaseBlock(blockType, -1), apothem);
+    }
+
+    /**
+     * Remove blocks nearby a given position.
+     *
+     * @param position center position of cuboid
+     * @param block    the block to match, which can have a wildcard data value or a machine ID
+     * @param apothem  an apothem of the cuboid, where the minimum is 1
+     * @return number of blocks affected
+     * @throws MaxChangedBlocksException thrown if too many blocks are changed
+     */
+    public int removeNear(Vector position, BaseBlock block, int apothem) throws MaxChangedBlocksException {
         checkNotNull(position);
+        checkNotNull(block);
         checkArgument(apothem >= 1, "apothem >= 1");
 
-        Mask mask = new FuzzyBlockMask(this, new BaseBlock(blockType, -1));
+        Mask mask = new FuzzyBlockMask(this, block);
         Vector adjustment = new Vector(1, 1, 1).multiply(apothem - 1);
         Region region = new CuboidRegion(
             getWorld(), // Causes clamping of Y range

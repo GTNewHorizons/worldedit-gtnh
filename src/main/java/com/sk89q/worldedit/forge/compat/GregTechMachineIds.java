@@ -15,12 +15,14 @@ import com.sk89q.worldedit.blocks.TileEntityIds;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.forge.NBTConverter;
 
+import gregtech.GTMod;
 import gregtech.api.GregTechAPI;
 import gregtech.api.interfaces.metatileentity.IMetaTileEntity;
 import gregtech.api.interfaces.tileentity.IGregTechTileEntity;
 import gregtech.api.metatileentity.BaseTileEntity;
 import gregtech.api.metatileentity.MetaPipeEntity;
 import gregtech.api.metatileentity.implementations.MTEBasicMachine;
+import gregtech.api.util.GTClientPreference;
 
 /**
  * GregTech's machines, pipes and cables. They are all one block, its metadata only says which tool breaks
@@ -80,9 +82,16 @@ public class GregTechMachineIds implements TileEntityIds {
             base.setOwnerName(placer.getDisplayName());
             base.setOwnerUuid(placer.getUniqueID());
 
-            // Reads the owner's preferences, so it needs one. A basic machine's only turns it, which is done
-            // below, and a pipe's only updates its connections.
-            if (!basicMachine && !(machine instanceof MetaPipeEntity)) {
+            // Reads the owner's preferences, so it needs one. A pipe's only updates its connections.
+            if (basicMachine) {
+                // What it does besides turning the machine, which can't be done yet and is done below
+                GTClientPreference preference = GTMod.proxy.getClientPreference(placer.getUniqueID());
+                if (preference != null) {
+                    MTEBasicMachine basic = (MTEBasicMachine) machine;
+                    basic.mDisableFilter = !preference.isSingleBlockInitialFilterEnabled();
+                    basic.mDisableMultiStack = !preference.isSingleBlockInitialMultiStackEnabled();
+                }
+            } else if (!(machine instanceof MetaPipeEntity)) {
                 machine.initDefaultModes(null);
             }
         }

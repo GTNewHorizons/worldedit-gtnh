@@ -40,6 +40,7 @@ public class ParserContext {
     private @Nullable Actor actor;
     private boolean restricted = true;
     private boolean preferringWildcard;
+    private boolean searching;
 
     /**
      * Create a new instance.
@@ -58,6 +59,7 @@ public class ParserContext {
         setActor(other.getActor());
         setRestricted(other.isRestricted());
         setPreferringWildcard(other.isPreferringWildcard());
+        setSearching(other.isSearching());
     }
 
     /**
@@ -225,6 +227,25 @@ public class ParserContext {
      */
     public void setPreferringWildcard(boolean preferringWildcard) {
         this.preferringWildcard = preferringWildcard;
+    }
+
+    /**
+     * Get whether the blocks are only searched for, and not placed.
+     *
+     * @return true if they are only searched for
+     */
+    public boolean isSearching() {
+        return searching;
+    }
+
+    /**
+     * Set whether the blocks are only searched for, and not placed. Blocks that can't be placed, such as a
+     * machine without its ID, are then accepted too.
+     *
+     * @param searching true if they are only searched for
+     */
+    public void setSearching(boolean searching) {
+        this.searching = searching;
     }
 
 }

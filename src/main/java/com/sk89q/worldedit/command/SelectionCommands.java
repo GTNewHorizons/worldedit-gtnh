@@ -580,7 +580,7 @@ public final class SelectionCommands {
     private static void distr(Player player, LocalSession session, CommandCall args) throws Exception {
         EditSession editSession = args.editSession();
 
-        int size;
+        int size = 0;
         boolean useData = args.flag('d');
         List<Countable<Integer>> distribution = null;
         List<Countable<BaseBlock>> distributionData = null;
@@ -594,8 +594,11 @@ public final class SelectionCommands {
             } else {
                 distribution = editSession.getBlockDistribution(session.getSelection(player.getWorld()));
             }
-            size = session.getSelection(player.getWorld())
-                .getArea();
+        }
+
+        // Counted, because the area of a selection that isn't a cuboid is only an estimate
+        for (Countable<?> c : useData ? distributionData : distribution) {
+            size += c.getAmount();
         }
 
         if ((useData && distributionData.size() <= 0) || (!useData && distribution.size() <= 0)) { // *Should* always be

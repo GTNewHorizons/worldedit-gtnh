@@ -71,8 +71,9 @@ class DefaultBlockParser extends InputParser<BaseBlock> {
      */
     private static BaseBlock getTileEntityIdBlock(TileEntityIds ids, String input, ParserContext context, int blockId,
         int tileEntityId) throws InputParseException {
+        boolean searching = context.isPreferringWildcard() || context.isSearching();
         if (tileEntityId == -1) {
-            if (context.isPreferringWildcard()) {
+            if (searching) {
                 return new BaseBlock(blockId, -1);
             }
             throw new NoMatchException(
@@ -84,7 +85,7 @@ class DefaultBlockParser extends InputParser<BaseBlock> {
         if (block != null) {
             return block;
         }
-        if (context.isPreferringWildcard()) {
+        if (searching) {
             // Only to search for, such as 0 for blocks that lost their machine
             return new TileEntityIdBlock(blockId, 0, null, ids.getKey(), tileEntityId);
         }

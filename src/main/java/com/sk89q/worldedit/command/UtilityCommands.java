@@ -289,7 +289,7 @@ public final class UtilityCommands {
             .removeNear(
                 call.session()
                     .getPlacementPosition(player),
-                block.getType(),
+                block,
                 size);
         player.print(affected + " block(s) have been removed.");
     }

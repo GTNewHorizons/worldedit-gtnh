@@ -54,6 +54,19 @@ public class TileEntityIdBlock extends BaseBlock {
     }
 
     /**
+     * Whether writing a block would only replace a machine with an empty copy of itself.
+     *
+     * @param block    the block to write
+     * @param existing the block that is there
+     * @return true if the block was {@linkplain TileEntityIds#create made} for the machine that is there
+     */
+    public static boolean isSameMachine(BaseBlock block, BaseBlock existing) {
+        return block instanceof TileEntityIdBlock && block.getType() == existing.getType()
+            && block.getData() == existing.getData()
+            && block.equalsFuzzy(existing);
+    }
+
+    /**
      * Get the ID in the tile entity.
      *
      * @return the ID, or 0 if it has none
@@ -77,16 +90,20 @@ public class TileEntityIdBlock extends BaseBlock {
         return tileEntityId == (nbt != null ? nbt.asInt(key) : 0);
     }
 
-    // Different machines often have the same data value, and a set must keep both.
+    // Different machines often have the same data value, and a set must keep both. The data value comes
+    // with the machine, so it is left out, which also puts together the blocks that lost theirs.
     @Override
     public boolean equals(Object o) {
-        return super.equals(o)
-            && (!(o instanceof TileEntityIdBlock) || tileEntityId == ((TileEntityIdBlock) o).tileEntityId);
+        if (!(o instanceof TileEntityIdBlock)) {
+            return false;
+        }
+        TileEntityIdBlock other = (TileEntityIdBlock) o;
+        return getType() == other.getType() && tileEntityId == other.tileEntityId;
     }
 
     @Override
     public int hashCode() {
-        return super.hashCode();
+        return 31 * getType() + tileEntityId;
     }
 
     @Override

@@ -56,16 +56,22 @@ public final class CommandInput {
      */
     public static BaseBlock block(Player player, String input, boolean allAllowed, boolean allowNoData)
         throws WorldEditException {
+        return parse(player, input, allAllowed, allowNoData, false);
+    }
+
+    private static BaseBlock parse(Player player, String input, boolean allAllowed, boolean allowNoData,
+        boolean searching) throws WorldEditException {
         ParserContext context = context(player);
         context.setRestricted(!allAllowed);
         context.setPreferringWildcard(allowNoData);
+        context.setSearching(searching);
         return WorldEdit.getInstance()
             .getBlockFactory()
             .parseFromInput(input, context);
     }
 
     /**
-     * Parse a comma-separated list of blocks.
+     * Parse a comma-separated list of blocks to search for.
      *
      * @param player      the player
      * @param list        the input
@@ -78,7 +84,7 @@ public final class CommandInput {
         throws WorldEditException {
         Set<BaseBlock> blocks = new HashSet<BaseBlock>();
         for (String id : list.split(",")) {
-            blocks.add(block(player, id, allAllowed, allowNoData));
+            blocks.add(parse(player, id, allAllowed, allowNoData, true));
         }
         return blocks;
     }
@@ -95,7 +101,7 @@ public final class CommandInput {
     public static Set<Integer> blockIds(Player player, String list, boolean allAllowed) throws WorldEditException {
         Set<Integer> blocks = new HashSet<Integer>();
         for (String id : list.split(",")) {
-            blocks.add(block(player, id, allAllowed, true).getType());
+            blocks.add(parse(player, id, allAllowed, true, true).getType());
         }
         return blocks;
     }

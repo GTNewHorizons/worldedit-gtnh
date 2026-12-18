@@ -10,8 +10,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -19,9 +21,12 @@ import java.util.Set;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 
+import com.sk89q.jnbt.CompoundTag;
+import com.sk89q.jnbt.Tag;
 import com.sk89q.worldedit.blocks.BaseBlock;
 import com.sk89q.worldedit.blocks.BlockID;
 import com.sk89q.worldedit.blocks.BlockType;
+import com.sk89q.worldedit.blocks.LazyBlock;
 import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.extent.reorder.MultiStageReorder;
 import com.sk89q.worldedit.extent.world.FastModeExtent;
@@ -107,5 +112,18 @@ public class QuickFixesTest {
         Operations.complete(new LayerVisitor(region, 0, 2, function));
 
         assertEquals(3, visited.size());
+    }
+
+    @Test
+    public void lazyBlocksReadTheirTileEntityOnce() {
+        Extent extent = mock(Extent.class);
+        when(extent.getBlock(any(Vector.class)))
+            .thenReturn(new BaseBlock(BlockID.CHEST, 2, new CompoundTag(Collections.<String, Tag>emptyMap())));
+        LazyBlock lazy = new LazyBlock(BlockID.CHEST, 2, extent, Vector.ZERO);
+
+        lazy.getNbtData();
+        lazy.getNbtData();
+
+        verify(extent, times(1)).getBlock(any(Vector.class));
     }
 }
