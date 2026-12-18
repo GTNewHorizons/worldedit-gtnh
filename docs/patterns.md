@@ -28,7 +28,7 @@ All GregTech machines, pipes and cables are the same block. For that block, the 
 //count 2417:38
 ```
 
-The block ID can be different in your world, `gregtech:gt.blockmachines:38` always works. Machines are placed empty, belong to you and face you. Where the same machine already is, it is left as it is, with its contents. Pipes and cables are placed without connections. On an ME network with a Security Terminal, place ME hatches and buses by hand: ones placed by ID have no owner on the network.
+The block ID can be different in your world, `gregtech:gt.blockmachines:38` always works. Machines are placed empty, belong to you and face you. They replace the machine already there, even the same one, which ends up empty: `//undo` brings it back. Pipes and cables are placed without connections. On an ME network with a Security Terminal, place ME hatches and buses by hand: ones placed by ID have no owner on the network.
 
 When you say what to search for, `2417` alone matches every machine, and `2417:0` matches blocks that lost their machine. To place a copy of a machine with its contents and settings, use `pos1` or the clipboard.
 

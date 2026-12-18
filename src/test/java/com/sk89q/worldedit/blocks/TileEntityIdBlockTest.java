@@ -30,13 +30,10 @@ import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extension.input.NoMatchException;
 import com.sk89q.worldedit.extension.input.ParserContext;
-import com.sk89q.worldedit.extent.ChangeSetExtent;
 import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.extent.reorder.MultiStageReorder;
 import com.sk89q.worldedit.function.mask.BlockMask;
 import com.sk89q.worldedit.function.mask.FuzzyBlockMask;
-import com.sk89q.worldedit.history.change.Change;
-import com.sk89q.worldedit.history.changeset.ChangeSet;
 import com.sk89q.worldedit.world.World;
 
 public class TileEntityIdBlockTest {
@@ -241,31 +238,15 @@ public class TileEntityIdBlockTest {
     }
 
     @Test
-    public void replacingAMachineWithOneOfTheSameMetadataCounts() throws Exception {
+    public void replacingAMachineCountsEvenWithTheSameMachine() throws Exception {
         Extent extent = mock(Extent.class);
         when(extent.getLazyBlock(any(Vector.class))).thenReturn(placed(DYNAMO_UV));
         MultiStageReorder reorder = new MultiStageReorder(extent, true);
 
         assertTrue(reorder.setBlock(new Vector(0, 0, 0), created(DYNAMO_ZPM)));
-        assertFalse(reorder.setBlock(new Vector(1, 0, 0), created(DYNAMO_UV)));
-        // Writing the same machine would only empty it
-        assertEquals(1, reorder.pendingBlockCount());
-    }
-
-    @Test
-    public void theSameMachineIsLeftAsItIs() throws Exception {
-        Extent world = mock(Extent.class);
-        when(world.getBlock(any(Vector.class))).thenReturn(placed(DYNAMO_UV));
-        when(world.setBlock(any(Vector.class), any(BaseBlock.class))).thenReturn(true);
-        ChangeSet history = mock(ChangeSet.class);
-        ChangeSetExtent extent = new ChangeSetExtent(world, history);
-
-        assertFalse(extent.setBlock(Vector.ZERO, created(DYNAMO_UV)));
-        verify(history, never()).add(any(Change.class));
-        verify(world, never()).setBlock(any(Vector.class), any(BaseBlock.class));
-
-        assertTrue(extent.setBlock(Vector.ZERO, created(DYNAMO_ZPM)));
-        verify(history).add(any(Change.class));
+        // It ends up empty, so it changes
+        assertTrue(reorder.setBlock(new Vector(1, 0, 0), created(DYNAMO_UV)));
+        assertEquals(2, reorder.pendingBlockCount());
     }
 
     @Test

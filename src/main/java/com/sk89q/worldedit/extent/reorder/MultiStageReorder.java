@@ -146,12 +146,7 @@ public class MultiStageReorder extends AbstractDelegateExtent implements Reorder
         }
 
         BaseBlock lazyBlock = getLazyBlock(location);
-        // What history read already has the tile entity, which is slow to read again
-        if (TileEntityIdBlock.isSameMachine(block, previous != null ? previous : lazyBlock)) {
-            // Writing it would only empty the machine
-            return false;
-        }
-        // Different machines can have the same type and data
+        // A machine always replaces the one there, even the same machine, which then ends up empty
         boolean changed = block instanceof TileEntityIdBlock
             || !(lazyBlock.getType() == block.getType() && lazyBlock.getData() == block.getData());
         boolean replacingAttached = changed

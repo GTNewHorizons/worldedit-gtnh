@@ -26,7 +26,6 @@ import javax.annotation.Nullable;
 import com.sk89q.worldedit.Vector;
 import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.blocks.BaseBlock;
-import com.sk89q.worldedit.blocks.TileEntityIdBlock;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.entity.Entity;
 import com.sk89q.worldedit.extent.reorder.MultiStageReorder;
@@ -59,10 +58,6 @@ public class ChangeSetExtent extends AbstractDelegateExtent {
     @Override
     public boolean setBlock(Vector location, BaseBlock block) throws WorldEditException {
         BaseBlock previous = getBlock(location);
-        if (TileEntityIdBlock.isSameMachine(block, previous)) {
-            // Writing it would only empty the machine, and redo would do it again
-            return false;
-        }
         Extent next = getExtent();
         if (next instanceof MultiStageReorder && ((MultiStageReorder) next).queues(location)) {
             // Recorded when the queue actually writes it, so that a cancelled edit only remembers what
