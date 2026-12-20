@@ -141,6 +141,26 @@ public class BlockArrayClipboard implements Clipboard {
         return getBlock(position);
     }
 
+    /**
+     * Returns the raw stored block at zero-based clipboard array indices without copying, or {@code null} if unset.
+     * Callers must treat the returned {@link BaseBlock} as read-only.
+     */
+    @Nullable
+    public BaseBlock getRawBlock(int relX, int relY, int relZ) {
+        if (relX < 0 || relY < 0 || relZ < 0 || relX >= blocks.length) {
+            return null;
+        }
+        BaseBlock[][] plane = blocks[relX];
+        if (relY >= plane.length) {
+            return null;
+        }
+        BaseBlock[] row = plane[relY];
+        if (relZ >= row.length) {
+            return null;
+        }
+        return row[relZ];
+    }
+
     @Override
     public boolean setBlock(Vector position, BaseBlock block) throws WorldEditException {
         if (region.contains(position)) {

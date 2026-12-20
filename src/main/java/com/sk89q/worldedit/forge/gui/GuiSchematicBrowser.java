@@ -43,9 +43,11 @@ public class GuiSchematicBrowser extends GuiScreen {
     private static final int BTN_CLIPBOARD = 2;
     private static final int BTN_REFRESH = 3;
     private static final int BTN_CONTROLS = 4;
+    private static final int BTN_COPY_SEL = 5;
 
     private GuiTextField searchField;
     private GuiButton loadButton;
+    private GuiButton copySelButton;
     private GuiButton clipboardButton;
     private GuiButton controlsButton;
 
@@ -72,7 +74,7 @@ public class GuiSchematicBrowser extends GuiScreen {
         Keyboard.enableRepeatEvents(true);
         this.buttonList.clear();
 
-        panelWidth = Math.min(340, this.width - 20);
+        panelWidth = Math.min(368, this.width - 16);
         panelHeight = Math.min(224, this.height - 16);
         panelLeft = (this.width - panelWidth) / 2;
         panelTop = (this.height - panelHeight) / 2;
@@ -92,14 +94,17 @@ public class GuiSchematicBrowser extends GuiScreen {
 
         int bottomY = panelTop + panelHeight - 24;
         int avail = panelWidth - 16;
-        int wLoad = 92;
-        int wClip = 68;
-        int wCtrl = 62;
-        int wClose = Math.max(46, avail - wLoad - wClip - wCtrl - 12);
+        int wLoad = 86;
+        int wCopy = 66;
+        int wClip = 62;
+        int wCtrl = 56;
+        int wClose = Math.max(44, avail - wLoad - wCopy - wClip - wCtrl - 16);
         int x = panelLeft + 8;
 
         this.buttonList.add(loadButton = new GuiButton(BTN_LOAD, x, bottomY, wLoad, 18, "Load & Preview"));
         x += wLoad + 4;
+        this.buttonList.add(copySelButton = new GuiButton(BTN_COPY_SEL, x, bottomY, wCopy, 18, "Copy Wand"));
+        x += wCopy + 4;
         this.buttonList.add(clipboardButton = new GuiButton(BTN_CLIPBOARD, x, bottomY, wClip, 18, "Clipboard"));
         x += wClip + 4;
         this.buttonList.add(controlsButton = new GuiButton(BTN_CONTROLS, x, bottomY, wCtrl, 18, "Controls"));
@@ -175,8 +180,9 @@ public class GuiSchematicBrowser extends GuiScreen {
         ClientPreviewManager manager = ClientPreviewManager.getInstance();
         loadButton.enabled = manager.isSchematicsPermitted() && selectedIndex >= 0
             && selectedIndex < filteredEntries.size();
+        copySelButton.enabled = manager.hasSelection();
         clipboardButton.enabled = manager.hasClipboard();
-        controlsButton.enabled = manager.hasActivePreview();
+        controlsButton.enabled = manager.hasActivePreview() || manager.isLoading();
     }
 
     private int visibleRows() {
@@ -213,17 +219,23 @@ public class GuiSchematicBrowser extends GuiScreen {
             case BTN_LOAD:
                 loadSelected();
                 break;
+            case BTN_COPY_SEL:
+                if (manager.hasSelection()) {
+                    manager.copySelectionAndPreview();
+                    manager.openGui(PreviewSyncHandler.GUI_CONTROL);
+                }
+                break;
             case BTN_CLIPBOARD:
                 if (manager.hasClipboard()) {
                     manager.previewCurrentClipboard();
-                    this.mc.displayGuiScreen(null);
+                    manager.openGui(PreviewSyncHandler.GUI_CONTROL);
                 }
                 break;
             case BTN_REFRESH:
                 manager.requestSchematicList();
                 break;
             case BTN_CONTROLS:
-                if (manager.hasActivePreview()) {
+                if (manager.hasActivePreview() || manager.isLoading()) {
                     manager.openGui(PreviewSyncHandler.GUI_CONTROL);
                 }
                 break;

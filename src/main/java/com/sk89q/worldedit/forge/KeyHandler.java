@@ -67,9 +67,13 @@ public class KeyHandler {
         }
         if (schematicViewerKey.isPressed()) {
             boolean shift = Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT);
-            int mode = shift ? PreviewSyncHandler.GUI_BROWSER : PreviewSyncHandler.GUI_SMART;
-            ClientPreviewManager.getInstance()
-                .openGui(mode);
+            if (shift) {
+                ClientPreviewManager.getInstance()
+                    .openGui(PreviewSyncHandler.GUI_BROWSER);
+            } else {
+                ClientPreviewManager.getInstance()
+                    .handleSmartKey();
+            }
         }
         if (togglePreviewKey.isPressed()) {
             ClientPreviewManager.getInstance()

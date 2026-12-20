@@ -28,32 +28,74 @@ import com.sk89q.worldedit.forge.preview.PreviewSnapshot;
 /**
  * Exposes a {@link PreviewSnapshot} in local schematic coordinates {@code (0..size-1)} to Minecraft's
  * {@code RenderBlocks} without touching the real world.
+ *
+ * <p>
+ * Block lookups and properties are pre-resolved per palette entry once per snapshot so section meshing avoids
+ * repeated ID table lookups.
+ * </p>
  */
 public class PreviewBlockAccess implements IBlockAccess {
 
     private static final int FULL_BRIGHT = (14 << 20) | (14 << 4);
 
     private final PreviewSnapshot snapshot;
-    private final ClientPreviewManager.LayerMode layerMode;
-    private final int layerY;
+    private final int sizeX;
+    private final int sizeY;
+    private final int sizeZ;
+    private final Block[] paletteBlocks;
+    private final boolean[] paletteOpaque;
+    private final int[] paletteRenderType;
+    private final int[] paletteRenderBlockPass;
+    private final boolean[] palettePass0;
+    private final boolean[] palettePass1;
+
+    private ClientPreviewManager.LayerMode layerMode;
+    private int layerY;
 
     public PreviewBlockAccess(PreviewSnapshot snapshot, ClientPreviewManager.LayerMode layerMode, int layerY) {
         this.snapshot = snapshot;
+        this.sizeX = snapshot.getSizeX();
+        this.sizeY = snapshot.getSizeY();
+        this.sizeZ = snapshot.getSizeZ();
+        this.layerMode = layerMode;
+        this.layerY = layerY;
+
+        int palSize = snapshot.getPaletteSize();
+        this.paletteBlocks = new Block[palSize];
+        this.paletteOpaque = new boolean[palSize];
+        this.paletteRenderType = new int[palSize];
+        this.paletteRenderBlockPass = new int[palSize];
+        this.palettePass0 = new boolean[palSize];
+        this.palettePass1 = new boolean[palSize];
+
+        this.paletteBlocks[0] = Blocks.air;
+        for (int i = 1; i < palSize; i++) {
+            int id = snapshot.getPaletteBlockId(i);
+            Block block = id > 0 ? Block.getBlockById(id) : null;
+            if (block == null) {
+                block = Blocks.air;
+            }
+            this.paletteBlocks[i] = block;
+            if (block != Blocks.air) {
+                this.paletteOpaque[i] = block.isOpaqueCube();
+                this.paletteRenderType[i] = block.getRenderType();
+                this.paletteRenderBlockPass[i] = block.getRenderBlockPass();
+                this.palettePass0[i] = block.canRenderInPass(0);
+                this.palettePass1[i] = block.canRenderInPass(1);
+            }
+        }
+    }
+
+    public PreviewSnapshot getSnapshot() {
+        return snapshot;
+    }
+
+    public void setLayerSlice(ClientPreviewManager.LayerMode layerMode, int layerY) {
         this.layerMode = layerMode;
         this.layerY = layerY;
     }
 
-    private boolean isVisible(int x, int y, int z) {
-        if (!snapshot.isBlocksIncluded()) {
-            return false;
-        }
-        if (x < 0 || y < 0
-            || z < 0
-            || x >= snapshot.getSizeX()
-            || y >= snapshot.getSizeY()
-            || z >= snapshot.getSizeZ()) {
-            return false;
-        }
+    public boolean isYLayerVisible(int y) {
         if (layerMode == ClientPreviewManager.LayerMode.SINGLE) {
             return y == layerY;
         }
@@ -63,17 +105,68 @@ public class PreviewBlockAccess implements IBlockAccess {
         return true;
     }
 
+    public Block getPaletteBlock(int pIdx) {
+        return paletteBlocks[pIdx];
+    }
+
+    public boolean isPaletteOpaque(int pIdx) {
+        return paletteOpaque[pIdx];
+    }
+
+    public int getPaletteRenderType(int pIdx) {
+        return paletteRenderType[pIdx];
+    }
+
+    public int getPaletteRenderBlockPass(int pIdx) {
+        return paletteRenderBlockPass[pIdx];
+    }
+
+    public boolean canRenderPaletteInPass(int pIdx, int pass) {
+        return pass == 0 ? palettePass0[pIdx] : palettePass1[pIdx];
+    }
+
+    /**
+     * Returns {@code true} when all 6 axis-aligned neighbors exist inside the visible slice and are opaque cubes,
+     * meaning no face of an opaque cube at {@code (x, y, z)} can be seen.
+     */
+    public boolean isFullyOccluded(int x, int y, int z) {
+        if (x <= 0 || y <= 0 || z <= 0 || x >= sizeX - 1 || y >= sizeY - 1 || z >= sizeZ - 1) {
+            return false;
+        }
+        if (layerMode == ClientPreviewManager.LayerMode.SINGLE) {
+            return false;
+        }
+        if (layerMode == ClientPreviewManager.LayerMode.BELOW_AND_CURRENT && y >= layerY) {
+            return false;
+        }
+        int strideZ = sizeX;
+        int strideY = sizeZ * sizeX;
+        int idx = y * strideY + z * strideZ + x;
+        return paletteOpaque[snapshot.getPaletteIndexLinear(idx - 1)]
+            && paletteOpaque[snapshot.getPaletteIndexLinear(idx + 1)]
+            && paletteOpaque[snapshot.getPaletteIndexLinear(idx - strideZ)]
+            && paletteOpaque[snapshot.getPaletteIndexLinear(idx + strideZ)]
+            && paletteOpaque[snapshot.getPaletteIndexLinear(idx - strideY)]
+            && paletteOpaque[snapshot.getPaletteIndexLinear(idx + strideY)];
+    }
+
+    private boolean isVisible(int x, int y, int z) {
+        if (!snapshot.isBlocksIncluded()) {
+            return false;
+        }
+        if (x < 0 || y < 0 || z < 0 || x >= sizeX || y >= sizeY || z >= sizeZ) {
+            return false;
+        }
+        return isYLayerVisible(y);
+    }
+
     @Override
     public Block getBlock(int x, int y, int z) {
         if (!isVisible(x, y, z)) {
             return Blocks.air;
         }
-        int id = snapshot.getBlockId(x, y, z);
-        if (id <= 0) {
-            return Blocks.air;
-        }
-        Block block = Block.getBlockById(id);
-        return block != null ? block : Blocks.air;
+        int pIdx = snapshot.getPaletteIndexLinear((y * sizeZ + z) * sizeX + x);
+        return paletteBlocks[pIdx];
     }
 
     @Override
@@ -91,7 +184,7 @@ public class PreviewBlockAccess implements IBlockAccess {
         if (!isVisible(x, y, z)) {
             return 0;
         }
-        return snapshot.getBlockData(x, y, z);
+        return snapshot.getPaletteBlockData(snapshot.getPaletteIndexLinear((y * sizeZ + z) * sizeX + x));
     }
 
     @Override
@@ -111,7 +204,7 @@ public class PreviewBlockAccess implements IBlockAccess {
 
     @Override
     public int getHeight() {
-        return Math.max(256, snapshot.getSizeY());
+        return Math.max(256, sizeY);
     }
 
     @Override
@@ -121,10 +214,13 @@ public class PreviewBlockAccess implements IBlockAccess {
 
     @Override
     public boolean isSideSolid(int x, int y, int z, ForgeDirection side, boolean _default) {
-        Block block = getBlock(x, y, z);
-        if (block == Blocks.air) {
+        if (!isVisible(x, y, z)) {
             return _default;
         }
-        return block.isOpaqueCube();
+        int pIdx = snapshot.getPaletteIndexLinear((y * sizeZ + z) * sizeX + x);
+        if (paletteBlocks[pIdx] == Blocks.air) {
+            return _default;
+        }
+        return paletteOpaque[pIdx];
     }
 }

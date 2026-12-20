@@ -29,6 +29,8 @@ import net.minecraftforge.client.ForgeHooksClient;
 
 import org.lwjgl.opengl.GL11;
 
+import com.sk89q.worldedit.forge.preview.PreviewSnapshot;
+
 /**
  * One 16x16x16 compiled OpenGL display-list chunk of a schematic preview.
  */
@@ -85,6 +87,16 @@ public final class PreviewRenderSection {
         return dx * dx + dy * dy + dz * dz;
     }
 
+    public boolean intersectsLayer(ClientPreviewManager.LayerMode mode, int layerY) {
+        if (mode == ClientPreviewManager.LayerMode.SINGLE) {
+            return layerY >= originY && layerY < originY + sizeY;
+        }
+        if (mode == ClientPreviewManager.LayerMode.BELOW_AND_CURRENT) {
+            return originY <= layerY;
+        }
+        return true;
+    }
+
     public boolean isDirty() {
         return dirty;
     }
@@ -94,13 +106,14 @@ public final class PreviewRenderSection {
     }
 
     public void compile(PreviewBlockAccess access, RenderBlocks renderBlocks, Set<Integer> brokenRenderBlockIds) {
-        if (displayListBase < 0) {
-            displayListBase = GLAllocation.generateDisplayLists(2);
-        }
-
         dirty = false;
         skipPass[0] = true;
         skipPass[1] = true;
+
+        PreviewSnapshot snapshot = access.getSnapshot();
+        int snapSizeX = snapshot.getSizeX();
+        int snapSizeZ = snapshot.getSizeZ();
+        int strideY = snapSizeZ * snapSizeX;
 
         int endX = originX + sizeX;
         int endY = originY + sizeY;
@@ -116,32 +129,46 @@ public final class PreviewRenderSection {
 
                 try {
                     for (int y = originY; y < endY; y++) {
+                        if (!access.isYLayerVisible(y)) {
+                            continue;
+                        }
+                        int yBase = y * strideY;
                         for (int z = originZ; z < endZ; z++) {
+                            int rowBase = yBase + z * snapSizeX;
                             for (int x = originX; x < endX; x++) {
-                                Block block = access.getBlock(x, y, z);
+                                int pIdx = snapshot.getPaletteIndexLinear(rowBase + x);
+                                if (pIdx == 0) {
+                                    continue;
+                                }
+                                Block block = access.getPaletteBlock(pIdx);
                                 if (block == Blocks.air) {
                                     continue;
                                 }
-                                int blockPass = block.getRenderBlockPass();
-                                if (blockPass > pass) {
+                                if (access.getPaletteRenderBlockPass(pIdx) > pass) {
                                     hasMorePasses = true;
                                 }
-                                if (!block.canRenderInPass(pass)) {
+                                if (!access.canRenderPaletteInPass(pIdx, pass)) {
+                                    continue;
+                                }
+                                if (access.isPaletteOpaque(pIdx) && access.isFullyOccluded(x, y, z)) {
                                     continue;
                                 }
 
                                 if (!listOpen) {
+                                    if (displayListBase < 0) {
+                                        displayListBase = GLAllocation.generateDisplayLists(2);
+                                    }
                                     listOpen = true;
                                     GL11.glNewList(displayListBase + pass, GL11.GL_COMPILE);
                                     tess.startDrawingQuads();
                                     tess.setTranslation(0.0D, 0.0D, 0.0D);
                                 }
 
-                                int blockId = Block.getIdFromBlock(block);
-                                int renderType = block.getRenderType();
+                                int blockId = snapshot.getPaletteBlockId(pIdx);
+                                int renderType = access.getPaletteRenderType(pIdx);
                                 if (renderType == -1 || brokenRenderBlockIds.contains(blockId)) {
-                                    if (pass == 0 || !block.canRenderInPass(0)) {
-                                        drawFallbackCube(tess, block, access.getBlockMetadata(x, y, z), x, y, z);
+                                    if (pass == 0 || !access.canRenderPaletteInPass(pIdx, 0)) {
+                                        drawFallbackCube(tess, block, snapshot.getPaletteBlockData(pIdx), x, y, z);
                                         drewAny = true;
                                     }
                                     continue;

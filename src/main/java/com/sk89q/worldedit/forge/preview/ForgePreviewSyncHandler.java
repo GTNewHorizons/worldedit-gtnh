@@ -41,11 +41,13 @@ import net.minecraft.server.MinecraftServer;
 
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.EmptyClipboardException;
+import com.sk89q.worldedit.IncompleteRegionException;
 import com.sk89q.worldedit.LocalConfiguration;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.Vector;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.WorldEditException;
+import com.sk89q.worldedit.command.ClipboardCommands;
 import com.sk89q.worldedit.command.PreviewCommands;
 import com.sk89q.worldedit.command.SchematicCommands;
 import com.sk89q.worldedit.entity.Player;
@@ -59,6 +61,7 @@ import com.sk89q.worldedit.forge.preview.net.PacketPreviewChunk;
 import com.sk89q.worldedit.forge.preview.net.PacketPreviewHello;
 import com.sk89q.worldedit.forge.preview.net.PacketSchematicList;
 import com.sk89q.worldedit.forge.preview.net.PreviewNetwork;
+import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.session.PreviewSyncHandler;
 import com.sk89q.worldedit.session.SchematicPreviewState;
@@ -80,7 +83,7 @@ import cpw.mods.fml.common.gameevent.TickEvent;
  */
 public class ForgePreviewSyncHandler implements PreviewSyncHandler {
 
-    private static final int MAX_CHUNKS_PER_TICK = 16;
+    private static final int MAX_CHUNKS_PER_TICK = 32;
     private static final String PERM_LOAD = "worldedit.clipboard.load|worldedit.schematic.load";
     private static final String PERM_PREVIEW = "worldedit.clipboard.paste|worldedit.schematic.load|worldedit.clipboard.load";
     private static final String PERM_TRANSFORM = "worldedit.clipboard.paste|worldedit.schematic.load|worldedit.clipboard.load|worldedit.clipboard.rotate|worldedit.clipboard.flip";
@@ -191,7 +194,11 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                     anchor,
                     revision,
                     dimensionId,
-                    maxBlocks);
+                    maxBlocks,
+                    () -> pipeline.generation.get() != generation);
+                if (snapshot == null || pipeline.generation.get() != generation) {
+                    return;
+                }
                 byte[] encoded = PreviewSnapshotCodec.encode(snapshot);
                 final byte[][] chunks = PreviewSnapshotCodec.splitIntoChunks(encoded);
 
@@ -416,9 +423,18 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
             clipboardName = session.getClipboardName() != null ? session.getClipboardName() : "Clipboard";
         } catch (EmptyClipboardException ignored) {}
 
+        boolean hasSelection = false;
+        if (hasAnyPermission(player, "worldedit.clipboard.copy")) {
+            try {
+                session.getSelection(player.getWorld());
+                hasSelection = true;
+            } catch (IncompleteRegionException ignored) {}
+        }
+
         if (!hasAnyPermission(player, PERM_LOAD)) {
-            PreviewNetwork.CHANNEL
-                .sendTo(new PacketSchematicList(false, "", Collections.emptyList(), hasClipboard, clipboardName), mp);
+            PreviewNetwork.CHANNEL.sendTo(
+                new PacketSchematicList(false, "", Collections.emptyList(), hasClipboard, clipboardName, hasSelection),
+                mp);
             return;
         }
 
@@ -427,6 +443,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         final File saveDir = we.getWorkingDirectoryFile(saveDirHint);
         final boolean finalHasClipboard = hasClipboard;
         final String finalClipboardName = clipboardName;
+        final boolean finalHasSelection = hasSelection;
 
         if (executor.isShutdown()) {
             return;
@@ -440,7 +457,13 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                     return;
                 }
                 PreviewNetwork.CHANNEL.sendTo(
-                    new PacketSchematicList(true, saveDirHint, entries, finalHasClipboard, finalClipboardName),
+                    new PacketSchematicList(
+                        true,
+                        saveDirHint,
+                        entries,
+                        finalHasClipboard,
+                        finalClipboardName,
+                        finalHasSelection),
                     currentMp);
             });
         });
@@ -552,11 +575,64 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                     PreviewCommands.turnOn(we, player, session);
                     break;
 
+                case PacketPreviewAction.ACTION_SMART_OPEN:
+                    handleSmartOpenAction(we, player, session);
+                    break;
+
+                case PacketPreviewAction.ACTION_COPY_SELECTION:
+                    if (!checkAnyPermission(player, "worldedit.clipboard.copy")) return;
+                    executeCopySelectionAction(we, player, session);
+                    break;
+
                 default:
                     break;
             }
         } catch (WorldEditException e) {
             player.printError(describeError(e));
+        }
+    }
+
+    private void handleSmartOpenAction(WorldEdit we, Player player, LocalSession session) {
+        if (session.hasActivePreview()) {
+            openPreviewGui(player, PreviewSyncHandler.GUI_CONTROL);
+            return;
+        }
+        if (hasAnyPermission(player, PERM_PREVIEW)) {
+            try {
+                session.getClipboard();
+                PreviewCommands.activateAtDefaultAnchor(we, player, session, null);
+                openPreviewGui(player, PreviewSyncHandler.GUI_CONTROL);
+                return;
+            } catch (EmptyClipboardException ignored) {}
+        }
+        openPreviewGui(player, PreviewSyncHandler.GUI_BROWSER);
+    }
+
+    private void executeCopySelectionAction(WorldEdit we, Player player, LocalSession session)
+        throws WorldEditException {
+        OperationScheduler scheduler = we.getOperationScheduler();
+        if (scheduler.queuedJobs(player.getUniqueId()) >= OperationScheduler.MAX_QUEUED_JOBS) {
+            player.printError(OperationScheduler.TOO_MANY_QUEUED);
+            return;
+        }
+        Region selection;
+        try {
+            selection = session.getSelection(player.getWorld());
+        } catch (IncompleteRegionException e) {
+            player.printError("Make a wand selection first (left-click pos1, right-click pos2).");
+            return;
+        }
+
+        Request.reset();
+        EditSession editSession = session.createEditSession(player);
+        editSession.enableQueue();
+        try {
+            ClipboardCommands.copy(we, player, session, editSession, selection, false, null, true, true);
+        } finally {
+            scheduler.whenFinished(player, editSession, () -> {
+                session.remember(editSession);
+                we.flushBlockBag(player, editSession);
+            });
         }
     }
 

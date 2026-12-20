@@ -16,6 +16,8 @@
 
 package com.sk89q.worldedit.forge.preview;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -25,8 +27,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
+import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
 
 /**
@@ -34,16 +38,17 @@ import java.util.zip.InflaterInputStream;
  */
 public final class PreviewSnapshotCodec {
 
-    public static final int CHUNK_SIZE = 24 * 1024;
+    public static final int CHUNK_SIZE = 28 * 1024;
     private static final int MAGIC = 0x57455056; // "WEPV"
     private static final byte VERSION = 1;
 
     private PreviewSnapshotCodec() {}
 
     public static byte[] encode(PreviewSnapshot snapshot) throws IOException {
-        ByteArrayOutputStream baos = new ByteArrayOutputStream(4096);
+        ByteArrayOutputStream baos = new ByteArrayOutputStream(16384);
         Deflater deflater = new Deflater(Deflater.BEST_SPEED);
-        try (DataOutputStream out = new DataOutputStream(new DeflaterOutputStream(baos, deflater))) {
+        try (DataOutputStream out = new DataOutputStream(
+            new BufferedOutputStream(new DeflaterOutputStream(baos, deflater, 32768), 65536))) {
             out.writeInt(MAGIC);
             out.writeByte(VERSION);
             writeString(out, snapshot.getName());
@@ -70,27 +75,21 @@ public final class PreviewSnapshotCodec {
                     out.writeInt(snapshot.getPaletteBlockData(i));
                 }
 
-                int sizeX = snapshot.getSizeX();
-                int sizeY = snapshot.getSizeY();
-                int sizeZ = snapshot.getSizeZ();
+                int total = snapshot.getTotalVolumeInt();
                 int currentPalette = -1;
                 int runLength = 0;
 
-                for (int ly = 0; ly < sizeY; ly++) {
-                    for (int lz = 0; lz < sizeZ; lz++) {
-                        for (int lx = 0; lx < sizeX; lx++) {
-                            int pIdx = snapshot.getPaletteIndex(lx, ly, lz);
-                            if (pIdx == currentPalette) {
-                                runLength++;
-                            } else {
-                                if (runLength > 0) {
-                                    writeVarInt(out, currentPalette);
-                                    writeVarInt(out, runLength);
-                                }
-                                currentPalette = pIdx;
-                                runLength = 1;
-                            }
+                for (int i = 0; i < total; i++) {
+                    int pIdx = snapshot.getPaletteIndexLinear(i);
+                    if (pIdx == currentPalette) {
+                        runLength++;
+                    } else {
+                        if (runLength > 0) {
+                            writeVarInt(out, currentPalette);
+                            writeVarInt(out, runLength);
                         }
+                        currentPalette = pIdx;
+                        runLength = 1;
                     }
                 }
                 if (runLength > 0) {
@@ -105,7 +104,11 @@ public final class PreviewSnapshotCodec {
     }
 
     public static PreviewSnapshot decode(byte[] compressed) throws IOException {
-        try (DataInputStream in = new DataInputStream(new InflaterInputStream(new ByteArrayInputStream(compressed)))) {
+        Inflater inflater = new Inflater();
+        try (DataInputStream in = new DataInputStream(
+            new BufferedInputStream(
+                new InflaterInputStream(new ByteArrayInputStream(compressed), inflater, 32768),
+                65536))) {
             int magic = in.readInt();
             if (magic != MAGIC) {
                 throw new IOException("Invalid preview snapshot magic: 0x" + Integer.toHexString(magic));
@@ -189,16 +192,14 @@ public final class PreviewSnapshotCodec {
                 if (runLen <= 0 || cursor + (long) runLen > total) {
                     throw new IOException("Invalid RLE run length: " + runLen + " at cursor " + cursor);
                 }
-                if (shortIdx != null) {
-                    short val = (short) pIdx;
-                    for (int k = 0; k < runLen; k++) {
-                        shortIdx[cursor++] = val;
-                    }
-                } else {
-                    for (int k = 0; k < runLen; k++) {
-                        intIdx[cursor++] = pIdx;
+                if (pIdx != 0) {
+                    if (shortIdx != null) {
+                        Arrays.fill(shortIdx, cursor, cursor + runLen, (short) pIdx);
+                    } else {
+                        Arrays.fill(intIdx, cursor, cursor + runLen, pIdx);
                     }
                 }
+                cursor += runLen;
             }
 
             return new PreviewSnapshot(
@@ -221,6 +222,8 @@ public final class PreviewSnapshotCodec {
                 paletteData,
                 shortIdx,
                 intIdx);
+        } finally {
+            inflater.end();
         }
     }
 

@@ -21,6 +21,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -64,10 +68,21 @@ public class ClientPreviewManager {
         BELOW_AND_CURRENT
     }
 
+    private static final long AWAITING_TIMEOUT_MS = 15000L;
     private static final Logger logger = Logger.getLogger(ClientPreviewManager.class.getCanonicalName());
     private static final ClientPreviewManager INSTANCE = new ClientPreviewManager();
 
     private final Queue<Runnable> clientTasks = new ConcurrentLinkedQueue<Runnable>();
+    private final AtomicInteger decodeGeneration = new AtomicInteger();
+    private final ExecutorService decoderExecutor = Executors.newSingleThreadExecutor(new ThreadFactory() {
+
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread thread = new Thread(r, "WorldEdit-Preview-Decoder");
+            thread.setDaemon(true);
+            return thread;
+        }
+    });
 
     private boolean helloSent;
     private PreviewSnapshot activeSnapshot;
@@ -80,11 +95,16 @@ public class ClientPreviewManager {
     private boolean selectPasted = false;
     private int renderGeneration = 0;
 
-    // Chunk reassembly state
+    // Chunk reassembly & loading status state
     private int incomingRevision = -1;
     private int incomingDimension = 0;
     private byte[][] incomingChunks;
     private int incomingReceived = 0;
+    private int incomingTotal = 0;
+    private volatile boolean decodingInProgress = false;
+    private boolean awaitingServerResponse = false;
+    private long awaitingSinceMs = 0L;
+    private String pendingStatusLabel = "Loading preview...";
 
     // Schematic browser cache
     private boolean schematicListLoaded = false;
@@ -93,6 +113,7 @@ public class ClientPreviewManager {
     private List<SchematicFileEntry> schematics = Collections.emptyList();
     private boolean hasClipboard = false;
     private String currentClipboardName = "";
+    private boolean hasSelection = false;
     private int schematicListVersion = 0;
 
     private ClientPreviewManager() {}
@@ -108,6 +129,22 @@ public class ClientPreviewManager {
         return Math.max(0.20F, Math.min(1.00F, raw));
     }
 
+    private void markAwaiting(String label) {
+        awaitingServerResponse = true;
+        awaitingSinceMs = System.currentTimeMillis();
+        pendingStatusLabel = label != null ? label : "Loading preview...";
+    }
+
+    private void clearLoadingState() {
+        decodeGeneration.incrementAndGet();
+        decodingInProgress = false;
+        awaitingServerResponse = false;
+        incomingRevision = -1;
+        incomingChunks = null;
+        incomingReceived = 0;
+        incomingTotal = 0;
+    }
+
     // ------------------------------------------------------------------ Forge Events
 
     @SubscribeEvent
@@ -120,6 +157,12 @@ public class ClientPreviewManager {
             helloSent = true;
             opacity = clampOpacity(WorldEditConfig.Preview.defaultOpacity / 100.0F);
             PreviewNetwork.CHANNEL.sendToServer(new PacketPreviewHello(PreviewNetwork.PROTOCOL_VERSION));
+        }
+
+        if (awaitingServerResponse && !isTransferring()
+            && !decodingInProgress
+            && (System.currentTimeMillis() - awaitingSinceMs) > AWAITING_TIMEOUT_MS) {
+            awaitingServerResponse = false;
         }
 
         Runnable task;
@@ -137,13 +180,12 @@ public class ClientPreviewManager {
         helloSent = false;
         clientTasks.clear();
         activeSnapshot = null;
-        incomingRevision = -1;
-        incomingChunks = null;
-        incomingReceived = 0;
+        clearLoadingState();
         schematicListLoaded = false;
         schematics = Collections.emptyList();
         hasClipboard = false;
         currentClipboardName = "";
+        hasSelection = false;
         renderGeneration++;
     }
 
@@ -157,6 +199,7 @@ public class ClientPreviewManager {
             schematics = packet.getEntries();
             hasClipboard = packet.hasClipboard();
             currentClipboardName = packet.getCurrentClipboardName();
+            hasSelection = packet.hasSelection();
             schematicListVersion++;
         });
     }
@@ -169,9 +212,7 @@ public class ClientPreviewManager {
         clientTasks.offer(() -> {
             if (!packet.isActive()) {
                 activeSnapshot = null;
-                incomingRevision = -1;
-                incomingChunks = null;
-                incomingReceived = 0;
+                clearLoadingState();
                 renderGeneration++;
                 return;
             }
@@ -196,10 +237,15 @@ public class ClientPreviewManager {
         if (packet.getRevision() != incomingRevision || packet.getDimensionId() != incomingDimension
             || incomingChunks == null
             || incomingChunks.length != total) {
+            decodeGeneration.incrementAndGet();
+            decodingInProgress = false;
             incomingRevision = packet.getRevision();
             incomingDimension = packet.getDimensionId();
             incomingChunks = new byte[total][];
             incomingReceived = 0;
+            incomingTotal = total;
+            awaitingServerResponse = true;
+            awaitingSinceMs = System.currentTimeMillis();
         }
 
         if (incomingChunks[idx] == null) {
@@ -208,26 +254,45 @@ public class ClientPreviewManager {
         incomingChunks[idx] = packet.getData();
 
         if (incomingReceived == total) {
-            try {
-                byte[] full = PreviewSnapshotCodec.reassembleChunks(incomingChunks);
-                PreviewSnapshot decoded = PreviewSnapshotCodec.decode(full);
-                incomingChunks = null;
-                incomingReceived = 0;
+            final byte[][] chunksCopy = incomingChunks;
+            final int expectedGen = decodeGeneration.incrementAndGet();
+            incomingChunks = null;
+            incomingReceived = 0;
+            incomingTotal = 0;
+            decodingInProgress = true;
+            awaitingSinceMs = System.currentTimeMillis();
 
-                String previousName = activeSnapshot != null ? activeSnapshot.getName() : null;
-                activeSnapshot = decoded;
-                visible = true;
-                if (previousName == null || !previousName.equals(decoded.getName())) {
-                    layerY = Math.max(0, decoded.getSizeY() - 1);
-                } else {
-                    layerY = Math.max(0, Math.min(layerY, decoded.getSizeY() - 1));
+            decoderExecutor.submit(() -> {
+                try {
+                    byte[] full = PreviewSnapshotCodec.reassembleChunks(chunksCopy);
+                    final PreviewSnapshot decoded = PreviewSnapshotCodec.decode(full);
+                    clientTasks.offer(() -> {
+                        if (decodeGeneration.get() != expectedGen) {
+                            return;
+                        }
+                        decodingInProgress = false;
+                        awaitingServerResponse = false;
+                        String previousName = activeSnapshot != null ? activeSnapshot.getName() : null;
+                        activeSnapshot = decoded;
+                        visible = true;
+                        if (previousName == null || !previousName.equals(decoded.getName())) {
+                            layerY = Math.max(0, decoded.getSizeY() - 1);
+                        } else {
+                            layerY = Math.max(0, Math.min(layerY, decoded.getSizeY() - 1));
+                        }
+                        renderGeneration++;
+                    });
+                } catch (IOException | RuntimeException e) {
+                    logger.log(Level.WARNING, "Failed to decode incoming schematic preview", e);
+                    clientTasks.offer(() -> {
+                        if (decodeGeneration.get() != expectedGen) {
+                            return;
+                        }
+                        decodingInProgress = false;
+                        awaitingServerResponse = false;
+                    });
                 }
-                renderGeneration++;
-            } catch (IOException e) {
-                logger.log(Level.WARNING, "Failed to decode incoming schematic preview", e);
-                incomingChunks = null;
-                incomingReceived = 0;
-            }
+            });
         }
     }
 
@@ -354,6 +419,29 @@ public class ClientPreviewManager {
         return currentClipboardName;
     }
 
+    public boolean hasSelection() {
+        return hasSelection;
+    }
+
+    public boolean isTransferring() {
+        return incomingChunks != null && incomingTotal > 0;
+    }
+
+    public boolean isLoading() {
+        return awaitingServerResponse || decodingInProgress || isTransferring();
+    }
+
+    public String getLoadingStatusText() {
+        if (decodingInProgress) {
+            return "Decoding preview...";
+        }
+        if (isTransferring()) {
+            int pct = (incomingReceived * 100) / Math.max(1, incomingTotal);
+            return "Downloading " + pct + "% (" + incomingReceived + "/" + incomingTotal + ")...";
+        }
+        return pendingStatusLabel;
+    }
+
     public int getSchematicListVersion() {
         return schematicListVersion;
     }
@@ -371,9 +459,19 @@ public class ClientPreviewManager {
         } else if (guiMode == PreviewSyncHandler.GUI_CONTROL) {
             guiId = GuiHandler.SCHEMATIC_CONTROL_ID;
         } else {
-            guiId = hasActivePreview() ? GuiHandler.SCHEMATIC_CONTROL_ID : GuiHandler.SCHEMATIC_BROWSER_ID;
+            guiId = (hasActivePreview() || isLoading()) ? GuiHandler.SCHEMATIC_CONTROL_ID
+                : GuiHandler.SCHEMATIC_BROWSER_ID;
         }
         mc.thePlayer.openGui(ForgeWorldEdit.inst, guiId, mc.theWorld, 0, 0, 0);
+    }
+
+    public void handleSmartKey() {
+        if (hasActivePreview() || isLoading()) {
+            openGui(PreviewSyncHandler.GUI_CONTROL);
+            return;
+        }
+        PreviewNetwork.CHANNEL
+            .sendToServer(new PacketPreviewAction(PacketPreviewAction.ACTION_SMART_OPEN, 0, 0, 0, (byte) 0));
     }
 
     public void requestSchematicList() {
@@ -381,12 +479,20 @@ public class ClientPreviewManager {
     }
 
     public void loadSchematic(String filename) {
+        markAwaiting("Loading preview...");
         PreviewNetwork.CHANNEL.sendToServer(new PacketLoadSchematic(filename));
     }
 
     public void previewCurrentClipboard() {
+        markAwaiting("Loading preview...");
         PreviewNetwork.CHANNEL
             .sendToServer(new PacketPreviewAction(PacketPreviewAction.ACTION_ACTIVATE_CLIPBOARD, 0, 0, 0, (byte) 0));
+    }
+
+    public void copySelectionAndPreview() {
+        markAwaiting("Copying selection...");
+        PreviewNetwork.CHANNEL
+            .sendToServer(new PacketPreviewAction(PacketPreviewAction.ACTION_COPY_SELECTION, 0, 0, 0, (byte) 0));
     }
 
     public void moveDelta(int dx, int dy, int dz) {
@@ -415,16 +521,19 @@ public class ClientPreviewManager {
     }
 
     public void rotateY(int degrees) {
+        markAwaiting("Updating preview...");
         PreviewNetwork.CHANNEL
             .sendToServer(new PacketPreviewAction(PacketPreviewAction.ACTION_ROTATE_Y, degrees, 0, 0, (byte) 0));
     }
 
     public void flip(int axis) {
+        markAwaiting("Updating preview...");
         PreviewNetwork.CHANNEL
             .sendToServer(new PacketPreviewAction(PacketPreviewAction.ACTION_FLIP, axis, 0, 0, (byte) 0));
     }
 
     public void resetTransform() {
+        markAwaiting("Updating preview...");
         PreviewNetwork.CHANNEL
             .sendToServer(new PacketPreviewAction(PacketPreviewAction.ACTION_RESET_TRANSFORM, 0, 0, 0, (byte) 0));
     }
@@ -444,6 +553,7 @@ public class ClientPreviewManager {
         PreviewNetwork.CHANNEL
             .sendToServer(new PacketPreviewAction(PacketPreviewAction.ACTION_CLEAR, 0, 0, 0, (byte) 0));
         activeSnapshot = null;
+        clearLoadingState();
         renderGeneration++;
     }
 }

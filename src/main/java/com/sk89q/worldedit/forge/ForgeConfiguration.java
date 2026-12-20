@@ -135,6 +135,7 @@ public class ForgeConfiguration extends LocalConfiguration {
         notNaturalTerrainBlocks = new HashSet<String>(Arrays.asList(WorldEditConfig.Placement.notNaturalTerrainBlocks));
 
         autoPreviewOnLoad = WorldEditConfig.Preview.autoPreviewOnLoad;
+        autoPreviewOnCopy = WorldEditConfig.Preview.autoPreviewOnCopy;
         maxPreviewBlocks = WorldEditConfig.Preview.maxPreviewBlocks;
         previewDefaultOpacity = WorldEditConfig.Preview.defaultOpacity;
     }

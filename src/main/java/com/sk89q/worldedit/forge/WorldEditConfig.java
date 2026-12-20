@@ -287,6 +287,11 @@ public final class WorldEditConfig {
         @Config.Reloadable(RELOAD)
         public static boolean autoPreviewOnLoad;
 
+        @Config.Comment("Experimental: automatically show the 3D preview when copying or cutting a wand selection (//copy, //cut).")
+        @Config.DefaultBoolean(true)
+        @Config.Reloadable(RELOAD)
+        public static boolean autoPreviewOnCopy;
+
         @Config.Comment("Maximum bounding-box volume (in blocks) to transmit for full 3D block preview; larger schematics fall back to wireframe bounding box.")
         @Config.DefaultInt(16777216)
         @Config.RangeInt(min = 0)

@@ -36,6 +36,8 @@ public class PacketPreviewAction implements IMessage {
     public static final byte ACTION_BUILD = 6;
     public static final byte ACTION_CLEAR = 7;
     public static final byte ACTION_ACTIVATE_CLIPBOARD = 8;
+    public static final byte ACTION_SMART_OPEN = 9;
+    public static final byte ACTION_COPY_SELECTION = 10;
 
     public static final byte BUILD_FLAG_IGNORE_AIR = 1;
     public static final byte BUILD_FLAG_SELECT_PASTED = 2;

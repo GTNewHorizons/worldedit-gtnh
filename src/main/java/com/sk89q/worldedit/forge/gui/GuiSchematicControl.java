@@ -126,17 +126,28 @@ public class GuiSchematicControl extends GuiScreen {
 
     @Override
     public void updateScreen() {
-        if (!ClientPreviewManager.getInstance()
-            .hasActivePreview()) {
+        ClientPreviewManager manager = ClientPreviewManager.getInstance();
+        if (!manager.hasActivePreview() && !manager.isLoading()) {
             this.mc.displayGuiScreen(null);
             return;
         }
         syncLabels();
     }
 
+    @SuppressWarnings("unchecked")
     private void syncLabels() {
         ClientPreviewManager manager = ClientPreviewManager.getInstance();
         PreviewSnapshot snap = manager.getActiveSnapshot();
+        boolean ready = snap != null;
+
+        for (Object obj : this.buttonList) {
+            if (obj instanceof GuiButton) {
+                GuiButton btn = (GuiButton) obj;
+                if (btn.id != BTN_LOAD && btn.id != BTN_CLEAR) {
+                    btn.enabled = ready;
+                }
+            }
+        }
 
         switch (manager.getLayerMode()) {
             case ALL:
@@ -150,16 +161,16 @@ public class GuiSchematicControl extends GuiScreen {
                 break;
         }
 
-        boolean slicing = manager.getLayerMode() != ClientPreviewManager.LayerMode.ALL;
+        boolean slicing = ready && manager.getLayerMode() != ClientPreviewManager.LayerMode.ALL;
         layerDecBtn.enabled = slicing;
         layerIncBtn.enabled = slicing;
 
         opacityBtn.displayString = "Alpha: " + manager.getOpacityPercent() + "%";
-        boolean blocksIncluded = snap != null && snap.isBlocksIncluded();
+        boolean blocksIncluded = ready && snap.isBlocksIncluded();
         renderModeBtn.enabled = blocksIncluded;
-        renderModeBtn.displayString = blocksIncluded
-            ? (manager.getRenderMode() == ClientPreviewManager.RenderMode.BLOCKS ? "Blocks" : "Wire")
-            : "WireOnly";
+        renderModeBtn.displayString = !ready ? "Blocks"
+            : (blocksIncluded ? (manager.getRenderMode() == ClientPreviewManager.RenderMode.BLOCKS ? "Blocks" : "Wire")
+                : "WireOnly");
         visibleBtn.displayString = manager.isVisible() ? "Hide" : "Show";
 
         ignoreAirBtn.displayString = manager.isIgnoreAir() ? "\u00a7a-a" : "\u00a77-a";
@@ -280,7 +291,7 @@ public class GuiSchematicControl extends GuiScreen {
     public void drawScreen(int mouseX, int mouseY, float partialTicks) {
         ClientPreviewManager manager = ClientPreviewManager.getInstance();
         PreviewSnapshot snap = manager.getActiveSnapshot();
-        if (snap == null) {
+        if (snap == null && !manager.isLoading()) {
             this.mc.displayGuiScreen(null);
             return;
         }
@@ -291,30 +302,48 @@ public class GuiSchematicControl extends GuiScreen {
         drawVerticalLine(panelLeft, panelTop, panelTop + PANEL_HEIGHT - 1, 0xFF3A8FB7);
         drawVerticalLine(panelLeft + PANEL_WIDTH - 1, panelTop, panelTop + PANEL_HEIGHT - 1, 0xFF3A8FB7);
 
-        String title = this.fontRendererObj.trimStringToWidth(snap.getName(), PANEL_WIDTH - 16);
-        this.fontRendererObj.drawStringWithShadow(title, panelLeft + 8, panelTop + 6, 0x7FE3FF);
-
-        String dims = snap.getSizeX() + "x"
-            + snap.getSizeY()
-            + "x"
-            + snap.getSizeZ()
-            + " | "
-            + snap.getTransformSummary()
-            + (snap.isBlocksIncluded() ? " | " + formatCount(snap.getNonAirBlockCount()) : " | Wireframe");
-        this.fontRendererObj.drawStringWithShadow(
-            this.fontRendererObj.trimStringToWidth(dims, PANEL_WIDTH - 16),
-            panelLeft + 8,
-            panelTop + 17,
-            0xBBBBBB);
-
         int centerX = panelLeft + 8 + 94;
-        drawCenteredString(this.fontRendererObj, "X: " + snap.getAnchorX(), centerX, panelTop + 34, 0xFFFFFF);
-        drawCenteredString(this.fontRendererObj, "Y: " + snap.getAnchorY(), centerX, panelTop + 52, 0xFFFFFF);
-        drawCenteredString(this.fontRendererObj, "Z: " + snap.getAnchorZ(), centerX, panelTop + 70, 0xFFFFFF);
+        if (snap == null) {
+            this.fontRendererObj.drawStringWithShadow("Loading preview...", panelLeft + 8, panelTop + 6, 0x7FE3FF);
+            this.fontRendererObj.drawStringWithShadow(
+                this.fontRendererObj.trimStringToWidth(manager.getLoadingStatusText(), PANEL_WIDTH - 16),
+                panelLeft + 8,
+                panelTop + 17,
+                0xFFD479);
+            drawCenteredString(this.fontRendererObj, "X: --", centerX, panelTop + 34, 0x888888);
+            drawCenteredString(this.fontRendererObj, "Y: --", centerX, panelTop + 52, 0x888888);
+            drawCenteredString(this.fontRendererObj, "Z: --", centerX, panelTop + 70, 0x888888);
+            drawCenteredString(this.fontRendererObj, "--", panelLeft + 8 + 150, panelTop + 156, 0x888888);
+        } else {
+            String title = this.fontRendererObj.trimStringToWidth(snap.getName(), PANEL_WIDTH - 16);
+            this.fontRendererObj.drawStringWithShadow(title, panelLeft + 8, panelTop + 6, 0x7FE3FF);
 
-        String layerText = manager.getLayerMode() == ClientPreviewManager.LayerMode.ALL ? "All"
-            : String.valueOf(manager.getLayerY());
-        drawCenteredString(this.fontRendererObj, layerText, panelLeft + 8 + 150, panelTop + 156, 0xDDDDDD);
+            String dims;
+            if (manager.isLoading()) {
+                dims = "\u00a7e" + manager.getLoadingStatusText();
+            } else {
+                dims = snap.getSizeX() + "x"
+                    + snap.getSizeY()
+                    + "x"
+                    + snap.getSizeZ()
+                    + " | "
+                    + snap.getTransformSummary()
+                    + (snap.isBlocksIncluded() ? " | " + formatCount(snap.getNonAirBlockCount()) : " | Wireframe");
+            }
+            this.fontRendererObj.drawStringWithShadow(
+                this.fontRendererObj.trimStringToWidth(dims, PANEL_WIDTH - 16),
+                panelLeft + 8,
+                panelTop + 17,
+                0xBBBBBB);
+
+            drawCenteredString(this.fontRendererObj, "X: " + snap.getAnchorX(), centerX, panelTop + 34, 0xFFFFFF);
+            drawCenteredString(this.fontRendererObj, "Y: " + snap.getAnchorY(), centerX, panelTop + 52, 0xFFFFFF);
+            drawCenteredString(this.fontRendererObj, "Z: " + snap.getAnchorZ(), centerX, panelTop + 70, 0xFFFFFF);
+
+            String layerText = manager.getLayerMode() == ClientPreviewManager.LayerMode.ALL ? "All"
+                : String.valueOf(manager.getLayerY());
+            drawCenteredString(this.fontRendererObj, layerText, panelLeft + 8 + 150, panelTop + 156, 0xDDDDDD);
+        }
 
         String footer = isShiftKeyDown() ? "\u00a7eShift active: x10 step  |  -a no-air  -s sel"
             : "Shift: x10 step  |  -a no-air  -s sel";

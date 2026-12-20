@@ -23,18 +23,23 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 import javax.annotation.Nullable;
 
 import com.sk89q.worldedit.BlockVector;
 import com.sk89q.worldedit.Vector;
 import com.sk89q.worldedit.blocks.BaseBlock;
+import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
 import com.sk89q.worldedit.extent.clipboard.Clipboard;
 import com.sk89q.worldedit.extent.transform.BlockTransformExtent;
+import com.sk89q.worldedit.extent.transform.BlockTransformHook;
+import com.sk89q.worldedit.math.transform.AffineTransform;
 import com.sk89q.worldedit.math.transform.Transform;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.session.SchematicPreviewState;
+import com.sk89q.worldedit.world.registry.BlockRegistry;
 import com.sk89q.worldedit.world.registry.WorldData;
 
 /**
@@ -187,6 +192,23 @@ public final class PreviewSnapshot {
         return 0;
     }
 
+    public int getTotalVolumeInt() {
+        return sizeX * sizeY * sizeZ;
+    }
+
+    public int getPaletteIndexLinear(int linearIndex) {
+        if (!blocksIncluded) {
+            return 0;
+        }
+        if (shortIndices != null) {
+            return shortIndices[linearIndex] & 0xFFFF;
+        }
+        if (intIndices != null) {
+            return intIndices[linearIndex];
+        }
+        return 0;
+    }
+
     public int getBlockId(int lx, int ly, int lz) {
         return paletteBlockIds[getPaletteIndex(lx, ly, lz)];
     }
@@ -223,6 +245,16 @@ public final class PreviewSnapshot {
      */
     public static PreviewSnapshot fromClipboard(ClipboardHolder holder, WorldData worldData, String name, Vector anchor,
         int revision, int dimensionId, int maxBlocks) {
+        return fromClipboard(holder, worldData, name, anchor, revision, dimensionId, maxBlocks, null);
+    }
+
+    /**
+     * Bakes the clipboard and its current transform into a paletted snapshot anchored at {@code anchor}.
+     * Returns {@code null} if {@code cancelled} returns {@code true} during construction.
+     */
+    @Nullable
+    public static PreviewSnapshot fromClipboard(ClipboardHolder holder, WorldData worldData, String name, Vector anchor,
+        int revision, int dimensionId, int maxBlocks, @Nullable BooleanSupplier cancelled) {
         checkNotNull(holder);
         checkNotNull(worldData);
         checkNotNull(anchor);
@@ -298,82 +330,141 @@ public final class PreviewSnapshot {
         }
 
         int total = (int) (areaXZ * (long) sizeY);
-        short[] shortIdx = new short[total];
-        int[] intIdx = null;
-
-        List<Integer> palIds = new ArrayList<Integer>();
-        List<Integer> palData = new ArrayList<Integer>();
-        palIds.add(0);
-        palData.add(0);
-        Map<Long, Integer> paletteMap = new HashMap<Long, Integer>();
-        paletteMap.put(0L, 0);
-
         boolean identity = transform.isIdentity();
-        BlockTransformExtent transformExtent = identity ? null
-            : new BlockTransformExtent(
-                clipboard,
-                transform,
-                worldData.getBlockRegistry(),
-                worldData.getBlockTransformHook());
+        boolean isAffine = !identity && (transform instanceof AffineTransform);
+        BlockRegistry registry = worldData.getBlockRegistry();
+        BlockTransformHook hook = worldData.getBlockTransformHook();
 
-        int nonAir = 0;
-        for (BlockVector pt : region) {
-            BaseBlock raw = clipboard.getBlock(pt);
-            if (raw.getId() == 0) {
-                continue;
+        PaletteBuilder palette = new PaletteBuilder(total, identity, transform, registry, hook);
+
+        if (clipboard instanceof BlockArrayClipboard) {
+            BlockArrayClipboard arrayClipboard = (BlockArrayClipboard) clipboard;
+            int minX = min.getBlockX();
+            int minY = min.getBlockY();
+            int minZ = min.getBlockZ();
+            int dimX = max.getBlockX() - minX + 1;
+            int dimY = max.getBlockY() - minY + 1;
+            int dimZ = max.getBlockZ() - minZ + 1;
+            double originX = origin.getX();
+            double originY = origin.getY();
+            double originZ = origin.getZ();
+
+            double m00 = 0, m01 = 0, m02 = 0, m03 = 0;
+            double m10 = 0, m11 = 0, m12 = 0, m13 = 0;
+            double m20 = 0, m21 = 0, m22 = 0, m23 = 0;
+            if (isAffine) {
+                double[] c = ((AffineTransform) transform).coefficients();
+                m00 = c[0];
+                m01 = c[1];
+                m02 = c[2];
+                m03 = c[3];
+                m10 = c[4];
+                m11 = c[5];
+                m12 = c[6];
+                m13 = c[7];
+                m20 = c[8];
+                m21 = c[9];
+                m22 = c[10];
+                m23 = c[11];
             }
-            BaseBlock block = identity ? raw : transformExtent.getBlock(pt);
-            int id = block.getId();
-            if (id == 0) {
-                continue;
-            }
-            int data = block.getData();
 
-            Vector rel = identity ? pt.subtract(origin) : transform.apply(pt.subtract(origin));
-            int lx = rel.getBlockX() - minRelX;
-            int ly = rel.getBlockY() - minRelY;
-            int lz = rel.getBlockZ() - minRelZ;
-            if (lx < 0 || ly < 0 || lz < 0 || lx >= sizeX || ly >= sizeY || lz >= sizeZ) {
-                continue;
-            }
+            for (int x = 0; x < dimX; x++) {
+                if (cancelled != null && cancelled.getAsBoolean()) {
+                    return null;
+                }
+                double dx = (minX + x) - originX;
+                int idLx = identity ? ((int) Math.round(dx) - minRelX) : 0;
+                if (identity && (idLx < 0 || idLx >= sizeX)) {
+                    continue;
+                }
 
-            long key = (((long) id) << 32) | (data & 0xFFFFFFFFL);
-            Integer existingIdx = paletteMap.get(key);
-            int pIdx;
-            if (existingIdx != null) {
-                pIdx = existingIdx;
-            } else {
-                pIdx = palIds.size();
-                palIds.add(id);
-                palData.add(data);
-                paletteMap.put(key, pIdx);
-
-                if (shortIdx != null && pIdx > 65535) {
-                    intIdx = new int[total];
-                    for (int i = 0; i < total; i++) {
-                        intIdx[i] = shortIdx[i] & 0xFFFF;
+                for (int y = 0; y < dimY; y++) {
+                    double dy = (minY + y) - originY;
+                    int idLy = identity ? ((int) Math.round(dy) - minRelY) : 0;
+                    if (identity && (idLy < 0 || idLy >= sizeY)) {
+                        continue;
                     }
-                    shortIdx = null;
+
+                    double bx = 0, by = 0, bz = 0;
+                    int idRowBase = 0;
+                    if (isAffine) {
+                        bx = dx * m00 + dy * m01 + m03;
+                        by = dx * m10 + dy * m11 + m13;
+                        bz = dx * m20 + dy * m21 + m23;
+                    } else if (identity) {
+                        idRowBase = idLy * sizeZ * sizeX + idLx;
+                    }
+
+                    for (int z = 0; z < dimZ; z++) {
+                        BaseBlock raw = arrayClipboard.getRawBlock(x, y, z);
+                        if (raw == null || raw.getId() == 0) {
+                            continue;
+                        }
+                        int pIdx = palette.resolve(raw);
+                        if (pIdx == 0) {
+                            continue;
+                        }
+
+                        if (identity) {
+                            int lz = (int) Math.round((minZ + z) - originZ) - minRelZ;
+                            if (lz < 0 || lz >= sizeZ) {
+                                continue;
+                            }
+                            palette.put(idRowBase + lz * sizeX, pIdx);
+                        } else if (isAffine) {
+                            double dz = (minZ + z) - originZ;
+                            int lx = (int) Math.round(bx + dz * m02) - minRelX;
+                            int ly = (int) Math.round(by + dz * m12) - minRelY;
+                            int lz = (int) Math.round(bz + dz * m22) - minRelZ;
+                            if (lx < 0 || ly < 0 || lz < 0 || lx >= sizeX || ly >= sizeY || lz >= sizeZ) {
+                                continue;
+                            }
+                            palette.put((ly * sizeZ + lz) * sizeX + lx, pIdx);
+                        } else {
+                            Vector rel = transform.apply(new Vector(dx, dy, (minZ + z) - originZ));
+                            int lx = rel.getBlockX() - minRelX;
+                            int ly = rel.getBlockY() - minRelY;
+                            int lz = rel.getBlockZ() - minRelZ;
+                            if (lx < 0 || ly < 0 || lz < 0 || lx >= sizeX || ly >= sizeY || lz >= sizeZ) {
+                                continue;
+                            }
+                            palette.put((ly * sizeZ + lz) * sizeX + lx, pIdx);
+                        }
+                    }
                 }
             }
+        } else {
+            int seen = 0;
+            for (BlockVector pt : region) {
+                if (cancelled != null && (seen++ & 0xFFF) == 0 && cancelled.getAsBoolean()) {
+                    return null;
+                }
+                BaseBlock raw = clipboard.getBlock(pt);
+                if (raw.getId() == 0) {
+                    continue;
+                }
+                int pIdx = palette.resolve(raw);
+                if (pIdx == 0) {
+                    continue;
+                }
 
-            int gridIdx = (ly * sizeZ + lz) * sizeX + lx;
-            int prev = shortIdx != null ? (shortIdx[gridIdx] & 0xFFFF) : intIdx[gridIdx];
-            if (prev == 0) {
-                nonAir++;
-            }
-            if (shortIdx != null) {
-                shortIdx[gridIdx] = (short) pIdx;
-            } else {
-                intIdx[gridIdx] = pIdx;
+                Vector rel = identity ? pt.subtract(origin) : transform.apply(pt.subtract(origin));
+                int lx = rel.getBlockX() - minRelX;
+                int ly = rel.getBlockY() - minRelY;
+                int lz = rel.getBlockZ() - minRelZ;
+                if (lx < 0 || ly < 0 || lz < 0 || lx >= sizeX || ly >= sizeY || lz >= sizeZ) {
+                    continue;
+                }
+                palette.put((ly * sizeZ + lz) * sizeX + lx, pIdx);
             }
         }
 
-        int[] finalIds = new int[palIds.size()];
-        int[] finalData = new int[palData.size()];
-        for (int i = 0; i < palIds.size(); i++) {
-            finalIds[i] = palIds.get(i);
-            finalData[i] = palData.get(i);
+        int palSize = palette.palIds.size();
+        int[] finalIds = new int[palSize];
+        int[] finalData = new int[palSize];
+        for (int i = 0; i < palSize; i++) {
+            finalIds[i] = palette.palIds.get(i);
+            finalData[i] = palette.palData.get(i);
         }
 
         return new PreviewSnapshot(
@@ -390,12 +481,135 @@ public final class PreviewSnapshot {
             ax,
             ay,
             az,
-            nonAir,
+            palette.nonAir,
             true,
             finalIds,
             finalData,
-            shortIdx,
-            intIdx);
+            palette.shortIdx,
+            palette.intIdx);
+    }
+
+    private static final class PaletteBuilder {
+
+        private final int total;
+        private final boolean identity;
+        private final Transform transform;
+        @Nullable
+        private final BlockRegistry registry;
+        @Nullable
+        private final BlockTransformHook hook;
+
+        private final List<Integer> palIds = new ArrayList<Integer>();
+        private final List<Integer> palData = new ArrayList<Integer>();
+        private final Map<Long, Integer> paletteMap = new HashMap<Long, Integer>();
+        private final Map<Long, Integer> rawToPalette = new HashMap<Long, Integer>();
+
+        private long lastRawKey = Long.MIN_VALUE;
+        private int lastRawPIdx = 0;
+        private short[] shortIdx;
+        private int[] intIdx;
+        private int nonAir = 0;
+
+        PaletteBuilder(int total, boolean identity, Transform transform, @Nullable BlockRegistry registry,
+            @Nullable BlockTransformHook hook) {
+            this.total = total;
+            this.identity = identity;
+            this.transform = transform;
+            this.registry = registry;
+            this.hook = hook;
+            this.shortIdx = new short[total];
+            this.palIds.add(0);
+            this.palData.add(0);
+            this.paletteMap.put(0L, 0);
+        }
+
+        int resolve(BaseBlock raw) {
+            int rawId = raw.getId();
+            if (rawId == 0) {
+                return 0;
+            }
+            if (!raw.hasNbtData()) {
+                int rawData = raw.getData();
+                long rawKey = (((long) rawId) << 32) | (rawData & 0xFFFFFFFFL);
+                if (rawKey == lastRawKey) {
+                    return lastRawPIdx;
+                }
+                Integer cached = rawToPalette.get(rawKey);
+                if (cached != null) {
+                    lastRawKey = rawKey;
+                    lastRawPIdx = cached;
+                    return cached;
+                }
+
+                int id = rawId;
+                int data = rawData;
+                if (!identity) {
+                    BaseBlock copy = new BaseBlock(rawId, rawData);
+                    if (registry != null) {
+                        BlockTransformExtent.transform(copy, transform, registry);
+                    }
+                    if (hook != null) {
+                        copy = hook.transformBlock(copy, transform);
+                    }
+                    id = copy.getId();
+                    data = copy.getData();
+                }
+
+                int pIdx = id == 0 ? 0 : registerPalette(id, data);
+                rawToPalette.put(rawKey, pIdx);
+                lastRawKey = rawKey;
+                lastRawPIdx = pIdx;
+                return pIdx;
+            }
+
+            BaseBlock block = raw;
+            if (!identity) {
+                block = new BaseBlock(raw);
+                if (registry != null) {
+                    BlockTransformExtent.transform(block, transform, registry);
+                }
+                if (hook != null) {
+                    block = hook.transformBlock(block, transform);
+                }
+            }
+            int id = block.getId();
+            return id == 0 ? 0 : registerPalette(id, block.getData());
+        }
+
+        private int registerPalette(int id, int data) {
+            long key = (((long) id) << 32) | (data & 0xFFFFFFFFL);
+            Integer existingIdx = paletteMap.get(key);
+            if (existingIdx != null) {
+                return existingIdx;
+            }
+            int pIdx = palIds.size();
+            palIds.add(id);
+            palData.add(data);
+            paletteMap.put(key, pIdx);
+
+            if (shortIdx != null && pIdx > 65535) {
+                intIdx = new int[total];
+                for (int i = 0; i < total; i++) {
+                    intIdx[i] = shortIdx[i] & 0xFFFF;
+                }
+                shortIdx = null;
+            }
+            return pIdx;
+        }
+
+        void put(int gridIdx, int pIdx) {
+            if (shortIdx != null) {
+                if ((shortIdx[gridIdx] & 0xFFFF) == 0) {
+                    nonAir++;
+                }
+                shortIdx[gridIdx] = (short) pIdx;
+            } else {
+                if (intIdx[gridIdx] == 0) {
+                    nonAir++;
+                }
+                intIdx[gridIdx] = pIdx;
+            }
+        }
     }
 
     @Override

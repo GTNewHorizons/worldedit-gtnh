@@ -49,14 +49,19 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
  */
 public class PreviewRenderer {
 
-    private static final long COMPILE_BUDGET_NANOS = 4L * 1000L * 1000L;
+    private static final long IN_FRUSTUM_BUDGET_NANOS = 10L * 1000L * 1000L;
+    private static final long BACKGROUND_BUDGET_NANOS = 3L * 1000L * 1000L;
 
     private final Set<Integer> brokenRenderBlockIds = new HashSet<Integer>();
     private final List<PreviewRenderSection> sections = new ArrayList<PreviewRenderSection>();
 
+    private PreviewBlockAccess cachedBlockAccess;
+    private RenderBlocks cachedRenderBlocks;
     private int renderedGeneration = -1;
     private ClientPreviewManager.LayerMode lastLayerMode = ClientPreviewManager.LayerMode.ALL;
     private int lastLayerY = -1;
+    private int lastInRangeTotal = 0;
+    private int lastInRangeReady = 0;
 
     @SubscribeEvent
     public void onRenderWorldLast(RenderWorldLastEvent event) {
@@ -79,18 +84,19 @@ public class PreviewRenderer {
         double camY = view.lastTickPosY + (view.posY - view.lastTickPosY) * event.partialTicks;
         double camZ = view.lastTickPosZ + (view.posZ - view.lastTickPosZ) * event.partialTicks;
 
+        ClientPreviewManager.LayerMode currentLayerMode = manager.getLayerMode();
+        int currentLayerY = manager.getLayerY();
+
         int currentGen = manager.getRenderGeneration();
         if (renderedGeneration != currentGen) {
-            rebuildSections(snapshot);
+            rebuildSections(snapshot, currentLayerMode, currentLayerY);
             renderedGeneration = currentGen;
-            lastLayerMode = manager.getLayerMode();
-            lastLayerY = manager.getLayerY();
-        } else if (lastLayerMode != manager.getLayerMode() || lastLayerY != manager.getLayerY()) {
-            lastLayerMode = manager.getLayerMode();
-            lastLayerY = manager.getLayerY();
-            for (PreviewRenderSection section : sections) {
-                section.markDirty();
-            }
+            lastLayerMode = currentLayerMode;
+            lastLayerY = currentLayerY;
+        } else if (lastLayerMode != currentLayerMode || lastLayerY != currentLayerY) {
+            invalidateLayerChange(lastLayerMode, lastLayerY, currentLayerMode, currentLayerY);
+            lastLayerMode = currentLayerMode;
+            lastLayerY = currentLayerY;
         }
 
         double originWorldX = snapshot.getAnchorX() + snapshot.getMinRelX();
@@ -99,8 +105,36 @@ public class PreviewRenderer {
 
         if (manager.getRenderMode() == ClientPreviewManager.RenderMode.BLOCKS && snapshot.isBlocksIncluded()
             && !sections.isEmpty()) {
-            compileDirtySections(snapshot, manager, camX - originWorldX, camY - originWorldY, camZ - originWorldZ);
-            renderHologramBlocks(mc, snapshot, manager, camX, camY, camZ, originWorldX, originWorldY, originWorldZ);
+            Frustrum frustum = new Frustrum();
+            frustum.setPosition(camX, camY, camZ);
+            double maxRenderDist = Math.max(64.0D, mc.gameSettings.renderDistanceChunks * 16.0D + 32.0D);
+            double maxDistSq = maxRenderDist * maxRenderDist;
+
+            compileDirtySections(
+                currentLayerMode,
+                currentLayerY,
+                frustum,
+                maxDistSq,
+                camX - originWorldX,
+                camY - originWorldY,
+                camZ - originWorldZ,
+                originWorldX,
+                originWorldY,
+                originWorldZ);
+            renderHologramBlocks(
+                mc,
+                manager,
+                frustum,
+                maxDistSq,
+                camX,
+                camY,
+                camZ,
+                originWorldX,
+                originWorldY,
+                originWorldZ);
+        } else {
+            lastInRangeTotal = 0;
+            lastInRangeReady = 0;
         }
 
         renderWireframeOverlays(snapshot, manager, camX, camY, camZ, originWorldX, originWorldY, originWorldZ);
@@ -118,11 +152,32 @@ public class PreviewRenderer {
 
         ClientPreviewManager manager = ClientPreviewManager.getInstance();
         PreviewSnapshot snapshot = manager.getActiveSnapshot();
-        if (snapshot == null || snapshot.getDimensionId() != mc.theWorld.provider.dimensionId) {
+        FontRenderer font = mc.fontRenderer;
+
+        if (snapshot == null) {
+            if (manager.isLoading()) {
+                String line = "\u00a7b[WE Preview] \u00a7e" + manager.getLoadingStatusText();
+                int boxWidth = font.getStringWidth(line) + 10;
+                Gui.drawRect(4, 4, 4 + boxWidth, 18, 0x9010141A);
+                font.drawStringWithShadow(line, 9, 7, 0xFFFFFF);
+            }
             return;
         }
 
-        FontRenderer font = mc.fontRenderer;
+        if (snapshot.getDimensionId() != mc.theWorld.provider.dimensionId) {
+            return;
+        }
+
+        String statusSuffix = "";
+        if (manager.isLoading()) {
+            statusSuffix = "  \u00a7e[" + manager.getLoadingStatusText() + "]";
+        } else if (manager.getRenderMode() == ClientPreviewManager.RenderMode.BLOCKS && snapshot.isBlocksIncluded()
+            && lastInRangeTotal > 0
+            && lastInRangeReady < lastInRangeTotal) {
+                int pct = Math.min(99, (lastInRangeReady * 100) / lastInRangeTotal);
+                statusSuffix = "  \u00a7e[Mesh: " + pct + "%]";
+            }
+
         String line1 = "\u00a7b[WE Preview] \u00a7f" + snapshot.getName()
             + " \u00a77("
             + snapshot.getSizeX()
@@ -141,7 +196,8 @@ public class PreviewRenderer {
             + snapshot.getAnchorZ()
             + "  \u00a77[\u00a7e"
             + KeyHandler.getSchematicViewerKeyDisplay()
-            + "\u00a77] Controls  \u00a7a//build";
+            + "\u00a77] Controls  \u00a7a//build"
+            + statusSuffix;
 
         int boxWidth = Math.max(font.getStringWidth(line1), font.getStringWidth(line2)) + 10;
         Gui.drawRect(4, 4, 4 + boxWidth, 28, 0x9010141A);
@@ -149,7 +205,7 @@ public class PreviewRenderer {
         font.drawStringWithShadow(line2, 9, 17, 0xDDDDDD);
     }
 
-    private void rebuildSections(PreviewSnapshot snapshot) {
+    private void rebuildSections(PreviewSnapshot snapshot, ClientPreviewManager.LayerMode layerMode, int layerY) {
         disposeSections();
         if (!snapshot.isBlocksIncluded()) {
             return;
@@ -157,15 +213,75 @@ public class PreviewRenderer {
         int sx = snapshot.getSizeX();
         int sy = snapshot.getSizeY();
         int sz = snapshot.getSizeZ();
-        for (int y = 0; y < sy; y += 16) {
-            int h = Math.min(16, sy - y);
-            for (int z = 0; z < sz; z += 16) {
-                int d = Math.min(16, sz - z);
-                for (int x = 0; x < sx; x += 16) {
-                    int w = Math.min(16, sx - x);
-                    sections.add(new PreviewRenderSection(x, y, z, w, h, d));
+
+        int secX = (sx + 15) >> 4;
+        int secY = (sy + 15) >> 4;
+        int secZ = (sz + 15) >> 4;
+        boolean[] nonEmpty = new boolean[secX * secY * secZ];
+
+        int idx = 0;
+        for (int ly = 0; ly < sy; ly++) {
+            int syBase = (ly >> 4) * secZ * secX;
+            for (int lz = 0; lz < sz; lz++) {
+                int szBase = syBase + (lz >> 4) * secX;
+                for (int lx = 0; lx < sx; lx++) {
+                    if (snapshot.getPaletteIndexLinear(idx++) != 0) {
+                        nonEmpty[szBase + (lx >> 4)] = true;
+                    }
                 }
             }
+        }
+
+        cachedBlockAccess = new PreviewBlockAccess(snapshot, layerMode, layerY);
+        cachedRenderBlocks = new RenderBlocks(cachedBlockAccess);
+
+        int secIdx = 0;
+        for (int syi = 0; syi < secY; syi++) {
+            int y = syi << 4;
+            int h = Math.min(16, sy - y);
+            for (int szi = 0; szi < secZ; szi++) {
+                int z = szi << 4;
+                int d = Math.min(16, sz - z);
+                for (int sxi = 0; sxi < secX; sxi++) {
+                    if (nonEmpty[secIdx++]) {
+                        int x = sxi << 4;
+                        int w = Math.min(16, sx - x);
+                        sections.add(new PreviewRenderSection(x, y, z, w, h, d));
+                    }
+                }
+            }
+        }
+    }
+
+    private void invalidateLayerChange(ClientPreviewManager.LayerMode oldMode, int oldY,
+        ClientPreviewManager.LayerMode newMode, int newY) {
+        if (cachedBlockAccess != null) {
+            cachedBlockAccess.setLayerSlice(newMode, newY);
+        }
+        if (oldMode == newMode && newMode == ClientPreviewManager.LayerMode.SINGLE) {
+            for (PreviewRenderSection section : sections) {
+                int sMin = section.getOriginY();
+                int sMax = sMin + section.getSizeY();
+                if ((oldY >= sMin && oldY < sMax) || (newY >= sMin && newY < sMax)) {
+                    section.markDirty();
+                }
+            }
+            return;
+        }
+        if (oldMode == newMode && newMode == ClientPreviewManager.LayerMode.BELOW_AND_CURRENT) {
+            int rangeMin = Math.min(oldY, newY);
+            int rangeMax = Math.max(oldY, newY);
+            for (PreviewRenderSection section : sections) {
+                int sMin = section.getOriginY();
+                int sMax = sMin + section.getSizeY() - 1;
+                if (sMax >= rangeMin && sMin <= rangeMax) {
+                    section.markDirty();
+                }
+            }
+            return;
+        }
+        for (PreviewRenderSection section : sections) {
+            section.markDirty();
         }
     }
 
@@ -174,21 +290,60 @@ public class PreviewRenderer {
             section.dispose();
         }
         sections.clear();
+        cachedBlockAccess = null;
+        cachedRenderBlocks = null;
+        lastInRangeTotal = 0;
+        lastInRangeReady = 0;
     }
 
-    private void compileDirtySections(PreviewSnapshot snapshot, ClientPreviewManager manager, final double localCamX,
-        final double localCamY, final double localCamZ) {
-        List<PreviewRenderSection> dirtyList = new ArrayList<PreviewRenderSection>();
-        for (PreviewRenderSection section : sections) {
-            if (section.isDirty()) {
-                dirtyList.add(section);
-            }
-        }
-        if (dirtyList.isEmpty()) {
+    private void compileDirtySections(ClientPreviewManager.LayerMode layerMode, int layerY, Frustrum frustum,
+        double maxDistSq, final double localCamX, final double localCamY, final double localCamZ, double originWorldX,
+        double originWorldY, double originWorldZ) {
+        if (cachedBlockAccess == null || cachedRenderBlocks == null) {
             return;
         }
 
-        Collections.sort(dirtyList, new Comparator<PreviewRenderSection>() {
+        List<PreviewRenderSection> inFrustumDirty = new ArrayList<PreviewRenderSection>();
+        List<PreviewRenderSection> outFrustumDirty = new ArrayList<PreviewRenderSection>();
+        int inRangeTotal = 0;
+        int inRangeReady = 0;
+
+        for (PreviewRenderSection section : sections) {
+            if (!section.intersectsLayer(layerMode, layerY)) {
+                continue;
+            }
+            if (section.distanceSqTo(localCamX, localCamY, localCamZ) > maxDistSq) {
+                continue;
+            }
+            inRangeTotal++;
+            if (!section.isDirty()) {
+                inRangeReady++;
+                continue;
+            }
+            double minX = originWorldX + section.getOriginX();
+            double minY = originWorldY + section.getOriginY();
+            double minZ = originWorldZ + section.getOriginZ();
+            if (frustum.isBoxInFrustum(
+                minX,
+                minY,
+                minZ,
+                minX + section.getSizeX(),
+                minY + section.getSizeY(),
+                minZ + section.getSizeZ())) {
+                inFrustumDirty.add(section);
+            } else {
+                outFrustumDirty.add(section);
+            }
+        }
+
+        lastInRangeTotal = inRangeTotal;
+        lastInRangeReady = inRangeReady;
+
+        if (inFrustumDirty.isEmpty() && outFrustumDirty.isEmpty()) {
+            return;
+        }
+
+        Comparator<PreviewRenderSection> nearestFirst = new Comparator<PreviewRenderSection>() {
 
             @Override
             public int compare(PreviewRenderSection a, PreviewRenderSection b) {
@@ -196,29 +351,35 @@ public class PreviewRenderer {
                     a.distanceSqTo(localCamX, localCamY, localCamZ),
                     b.distanceSqTo(localCamX, localCamY, localCamZ));
             }
-        });
+        };
 
-        PreviewBlockAccess access = new PreviewBlockAccess(snapshot, manager.getLayerMode(), manager.getLayerY());
-        RenderBlocks renderBlocks = new RenderBlocks(access);
+        List<PreviewRenderSection> targetList;
+        long budgetNanos;
+        if (!inFrustumDirty.isEmpty()) {
+            targetList = inFrustumDirty;
+            budgetNanos = IN_FRUSTUM_BUDGET_NANOS;
+        } else {
+            targetList = outFrustumDirty;
+            budgetNanos = BACKGROUND_BUDGET_NANOS;
+        }
+        Collections.sort(targetList, nearestFirst);
 
-        long deadline = System.nanoTime() + COMPILE_BUDGET_NANOS;
+        long deadline = System.nanoTime() + budgetNanos;
         int compiled = 0;
-        for (PreviewRenderSection section : dirtyList) {
-            section.compile(access, renderBlocks, brokenRenderBlockIds);
+        for (PreviewRenderSection section : targetList) {
+            section.compile(cachedBlockAccess, cachedRenderBlocks, brokenRenderBlockIds);
             compiled++;
+            if (!section.isDirty()) {
+                lastInRangeReady++;
+            }
             if (compiled >= 1 && System.nanoTime() >= deadline) {
                 break;
             }
         }
     }
 
-    private void renderHologramBlocks(Minecraft mc, PreviewSnapshot snapshot, ClientPreviewManager manager, double camX,
-        double camY, double camZ, double originWorldX, double originWorldY, double originWorldZ) {
-        Frustrum frustum = new Frustrum();
-        frustum.setPosition(camX, camY, camZ);
-
-        double maxRenderDist = Math.max(64.0D, mc.gameSettings.renderDistanceChunks * 16.0D + 32.0D);
-        double maxDistSq = maxRenderDist * maxRenderDist;
+    private void renderHologramBlocks(Minecraft mc, ClientPreviewManager manager, Frustrum frustum, double maxDistSq,
+        double camX, double camY, double camZ, double originWorldX, double originWorldY, double originWorldZ) {
         double localCamX = camX - originWorldX;
         double localCamY = camY - originWorldY;
         double localCamZ = camZ - originWorldZ;

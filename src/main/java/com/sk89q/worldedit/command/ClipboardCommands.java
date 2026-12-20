@@ -26,6 +26,7 @@ import net.minecraft.command.ICommandSender;
 import com.mojang.brigadier.CommandDispatcher;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.EmptyClipboardException;
+import com.sk89q.worldedit.LocalConfiguration;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.Vector;
 import com.sk89q.worldedit.WorldEdit;
@@ -48,6 +49,7 @@ import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.regions.RegionSelector;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.session.ClipboardHolder;
+import com.sk89q.worldedit.session.PreviewSyncHandler;
 import com.sk89q.worldedit.util.operation.OperationCompletion;
 import com.sk89q.worldedit.world.World;
 
@@ -96,14 +98,29 @@ public final class ClipboardCommands {
     }
     // spotless:on
 
-    static void copy(WorldEdit worldEdit, Player player, LocalSession session, EditSession editSession, Region region,
-        boolean copyEntities, Mask mask) throws WorldEditException {
-        copyToClipboard(worldEdit, player, session, editSession, region, null, mask);
+    public static void copy(WorldEdit worldEdit, Player player, LocalSession session, EditSession editSession,
+        Region region, boolean copyEntities, Mask mask) throws WorldEditException {
+        copy(worldEdit, player, session, editSession, region, copyEntities, mask, false, false);
+    }
+
+    public static void copy(WorldEdit worldEdit, Player player, LocalSession session, EditSession editSession,
+        Region region, boolean copyEntities, Mask mask, boolean forcePreview, boolean openControlGuiOnSuccess)
+        throws WorldEditException {
+        copyToClipboard(
+            worldEdit,
+            player,
+            session,
+            editSession,
+            region,
+            null,
+            mask,
+            forcePreview,
+            openControlGuiOnSuccess);
     }
 
     static void cut(WorldEdit worldEdit, Player player, LocalSession session, EditSession editSession, Region region,
         Pattern leavePattern, boolean copyEntities, Mask mask) throws WorldEditException {
-        copyToClipboard(worldEdit, player, session, editSession, region, leavePattern, mask);
+        copyToClipboard(worldEdit, player, session, editSession, region, leavePattern, mask, false, false);
     }
 
     /**
@@ -116,10 +133,14 @@ public final class ClipboardCommands {
      * </p>
      */
     private static void copyToClipboard(WorldEdit worldEdit, final Player player, final LocalSession session,
-        EditSession editSession, Region selection, Pattern leavePattern, Mask mask) throws WorldEditException {
+        EditSession editSession, Region selection, Pattern leavePattern, Mask mask, final boolean forcePreview,
+        final boolean openControlGuiOnSuccess) throws WorldEditException {
         final Region region = selection.clone();
         BlockArrayClipboard clipboard = new BlockArrayClipboard(region);
         clipboard.setOrigin(session.getPlacementPosition(player));
+        Vector dims = clipboard.getDimensions();
+        final String clipName = "Clipboard (" + dims
+            .getBlockX() + "x" + dims.getBlockY() + "x" + dims.getBlockZ() + ")";
         ForwardExtentCopy copy = new ForwardExtentCopy(editSession, region, clipboard, region.getMinimumPoint());
         if (leavePattern != null) {
             copy.setSourceFunction(new BlockReplace(editSession, leavePattern));
@@ -141,15 +162,20 @@ public final class ClipboardCommands {
 
                 @Override
                 public void onSuccess() {
-                    session.setClipboardName("Clipboard");
-                    if (session.hasActivePreview()) {
-                        session.getPreviewState()
-                            .setName("Clipboard");
-                        session.getPreviewState()
-                            .bumpRevision();
-                        PreviewCommands.syncFull(worldEdit, player, session);
+                    session.setClipboardName(clipName);
+                    LocalConfiguration config = worldEdit.getConfiguration();
+                    boolean autoPreview = forcePreview || (config == null || config.autoPreviewOnCopy);
+                    if (autoPreview || session.hasActivePreview()) {
+                        PreviewCommands.activateAtDefaultAnchor(worldEdit, player, session, clipName);
+                        if (openControlGuiOnSuccess) {
+                            PreviewCommands.openGui(worldEdit, player, PreviewSyncHandler.GUI_CONTROL);
+                        }
+                        player.print(
+                            region.getArea()
+                                + " block(s) were copied. Preview active \u2014 press V to move/rotate and build (or //preview off).");
+                    } else {
+                        player.print(region.getArea() + " block(s) were copied.");
                     }
-                    player.print(region.getArea() + " block(s) were copied.");
                 }
 
                 @Override

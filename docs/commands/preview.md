@@ -39,4 +39,6 @@ Also typed: `//prev`
 | `//preview move 10 0 -5` | Shift the preview 10 blocks East and 5 blocks North. |
 | `//preview here` | Snap the preview back to where you stand. |
 
+Copying or cutting a wand selection (`//copy`, `//cut`) also activates the 3D preview automatically when `autoPreviewOnCopy` is enabled in `worldedit.cfg`. Press `V` to open the preview controls to move, rotate, flip, slice, and build the copied selection (or `Shift+V` to open the schematic browser).
+
 [All commands](../README.md)

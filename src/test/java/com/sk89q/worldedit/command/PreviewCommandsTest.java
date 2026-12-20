@@ -43,6 +43,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 import com.sk89q.worldedit.EditSession;
+import com.sk89q.worldedit.LocalConfiguration;
 import com.sk89q.worldedit.LocalSession;
 import com.sk89q.worldedit.TestEditSessions;
 import com.sk89q.worldedit.Vector;
@@ -259,5 +260,75 @@ public class PreviewCommandsTest {
         PreviewCommands.toggle(worldEdit, player, session);
         verify(syncHandler, never()).syncFullPreview(player, null);
         verify(syncHandler).openPreviewGui(player, PreviewSyncHandler.GUI_BROWSER);
+    }
+
+    @Test
+    public void copyAutoActivatesPreviewAndSupportsMoveRotateBuild() throws Exception {
+        session.setClipboard(null);
+        session.clearPreview();
+
+        setWorldBlock(new Vector(10, 64, 10), new BaseBlock(STONE));
+        setWorldBlock(new Vector(12, 64, 10), new BaseBlock(DIRT));
+        doReturn(new Vector(10, 64, 10)).when(session)
+            .getPlacementPosition(player);
+
+        CuboidRegion selection = new CuboidRegion(new Vector(10, 64, 10), new Vector(12, 64, 10));
+        EditSession copyEs = newEditSession();
+        ClipboardCommands.copy(worldEdit, player, session, copyEs, selection, false, null);
+        copyEs.flushQueue();
+
+        assertTrue(session.hasActivePreview());
+        assertEquals(
+            "Clipboard (3x1x1)",
+            session.getPreviewState()
+                .getName());
+        assertEquals(
+            new Vector(10, 64, 10),
+            session.getPreviewState()
+                .getAnchor());
+        verify(syncHandler).syncFullPreview(player, session);
+
+        // Move and rotate, then build at the preview anchor
+        PreviewCommands.setPosition(worldEdit, player, session, 50, 70, 50, false);
+        PreviewCommands.rotateY(worldEdit, player, session, 90, false);
+
+        EditSession buildEs = newEditSession();
+        PreviewCommands.build(worldEdit, player, session, buildEs, true, false);
+        buildEs.flushQueue();
+
+        assertEquals(STONE, getWorldBlock(new Vector(50, 70, 50)).getType());
+        assertEquals(DIRT, getWorldBlock(new Vector(50, 70, 52)).getType());
+        assertFalse(session.hasActivePreview());
+        verify(syncHandler).clearClientPreview(player);
+    }
+
+    @Test
+    public void copyRespectsAutoPreviewOnCopyFlagUnlessForced() throws Exception {
+        session.setClipboard(null);
+        session.clearPreview();
+
+        LocalConfiguration config = mock(LocalConfiguration.class);
+        config.autoPreviewOnCopy = false;
+        when(worldEdit.getConfiguration()).thenReturn(config);
+
+        CuboidRegion selection = new CuboidRegion(new Vector(0, 64, 0), new Vector(1, 64, 0));
+        setWorldBlock(new Vector(0, 64, 0), new BaseBlock(STONE));
+
+        EditSession copyEs = newEditSession();
+        ClipboardCommands.copy(worldEdit, player, session, copyEs, selection, false, null);
+        copyEs.flushQueue();
+
+        assertFalse(session.hasActivePreview());
+        verify(syncHandler, never()).syncFullPreview(player, session);
+        verify(syncHandler, never()).openPreviewGui(player, PreviewSyncHandler.GUI_CONTROL);
+
+        // Forced copy (from Browser "Copy Wand" button) overrides autoPreviewOnCopy=false and opens Controls
+        EditSession forcedEs = newEditSession();
+        ClipboardCommands.copy(worldEdit, player, session, forcedEs, selection, false, null, true, true);
+        forcedEs.flushQueue();
+
+        assertTrue(session.hasActivePreview());
+        verify(syncHandler).syncFullPreview(player, session);
+        verify(syncHandler).openPreviewGui(player, PreviewSyncHandler.GUI_CONTROL);
     }
 }

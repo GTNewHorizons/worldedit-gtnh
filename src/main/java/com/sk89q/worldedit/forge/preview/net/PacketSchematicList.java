@@ -39,16 +39,18 @@ public class PacketSchematicList implements IMessage {
     private List<SchematicFileEntry> entries = Collections.emptyList();
     private boolean hasClipboard;
     private String currentClipboardName = "";
+    private boolean hasSelection;
 
     public PacketSchematicList() {}
 
     public PacketSchematicList(boolean permitted, String saveDirHint, List<SchematicFileEntry> entries,
-        boolean hasClipboard, String currentClipboardName) {
+        boolean hasClipboard, String currentClipboardName, boolean hasSelection) {
         this.permitted = permitted;
         this.saveDirHint = saveDirHint != null ? saveDirHint : "";
         this.entries = entries != null ? entries : Collections.emptyList();
         this.hasClipboard = hasClipboard;
         this.currentClipboardName = currentClipboardName != null ? currentClipboardName : "";
+        this.hasSelection = hasSelection;
     }
 
     public boolean isPermitted() {
@@ -71,12 +73,17 @@ public class PacketSchematicList implements IMessage {
         return currentClipboardName;
     }
 
+    public boolean hasSelection() {
+        return hasSelection;
+    }
+
     @Override
     public void fromBytes(ByteBuf buf) {
         permitted = buf.readBoolean();
         saveDirHint = ByteBufUtils.readUTF8String(buf);
         hasClipboard = buf.readBoolean();
         currentClipboardName = ByteBufUtils.readUTF8String(buf);
+        hasSelection = buf.readBoolean();
         int count = buf.readInt();
         if (count <= 0) {
             entries = Collections.emptyList();
@@ -98,6 +105,7 @@ public class PacketSchematicList implements IMessage {
         ByteBufUtils.writeUTF8String(buf, saveDirHint);
         buf.writeBoolean(hasClipboard);
         ByteBufUtils.writeUTF8String(buf, currentClipboardName);
+        buf.writeBoolean(hasSelection);
 
         int approxBytes = 64 + saveDirHint.length() + currentClipboardName.length();
         List<SchematicFileEntry> bounded = new ArrayList<SchematicFileEntry>(entries.size());

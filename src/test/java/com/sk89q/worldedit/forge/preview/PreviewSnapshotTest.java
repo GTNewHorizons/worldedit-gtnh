@@ -262,4 +262,58 @@ public class PreviewSnapshotTest {
         assertEquals("Flipped (N/S)", SchematicPreviewState.summarizeTransform(new AffineTransform().scale(1, 1, -1)));
         assertEquals("Flipped (U/D)", SchematicPreviewState.summarizeTransform(new AffineTransform().scale(1, -1, 1)));
     }
+
+    @Test
+    public void fromClipboardReturnsNullWhenCancelled() throws Exception {
+        WorldData worldData = mockWorldData();
+        CuboidRegion region = new CuboidRegion(new Vector(0, 0, 0), new Vector(3, 3, 3));
+        BlockArrayClipboard clipboard = new BlockArrayClipboard(region);
+        clipboard.setBlock(new Vector(0, 0, 0), new BaseBlock(BlockID.STONE, 0));
+        ClipboardHolder holder = new ClipboardHolder(clipboard, worldData);
+
+        PreviewSnapshot snap = PreviewSnapshot
+            .fromClipboard(holder, worldData, "cancelled", new Vector(0, 64, 0), 1, 0, 10000, () -> true);
+        assertEquals(null, snap);
+    }
+
+    @Test
+    public void largeGridRoundtripMatchesAndCompletesQuickly() throws Exception {
+        WorldData worldData = mockWorldData();
+        // 128 x 64 x 128 = 1,048,576 blocks
+        CuboidRegion region = new CuboidRegion(new Vector(0, 0, 0), new Vector(127, 63, 127));
+        BlockArrayClipboard clipboard = new BlockArrayClipboard(region);
+        clipboard.setOrigin(new Vector(0, 0, 0));
+
+        // Populate a realistic sparse shell + floor + a few rotated stairs
+        for (int x = 0; x < 128; x++) {
+            for (int z = 0; z < 128; z++) {
+                clipboard.setBlock(new Vector(x, 0, z), new BaseBlock(BlockID.STONE, 0));
+            }
+        }
+        clipboard.setBlock(new Vector(10, 20, 30), new BaseBlock(BlockID.OAK_WOOD_STAIRS, 0));
+        clipboard.setBlock(new Vector(127, 63, 127), new BaseBlock(BlockID.CLOTH, 14));
+
+        ClipboardHolder holder = new ClipboardHolder(clipboard, worldData);
+        holder.setTransform(new AffineTransform().rotateY(-90));
+
+        long startMs = System.currentTimeMillis();
+        PreviewSnapshot snap = PreviewSnapshot
+            .fromClipboard(holder, worldData, "LargeFactory", new Vector(0, 64, 0), 7, 0, 2000000);
+        byte[] encoded = PreviewSnapshotCodec.encode(snap);
+        PreviewSnapshot decoded = PreviewSnapshotCodec.decode(encoded);
+        long elapsedMs = System.currentTimeMillis() - startMs;
+
+        assertTrue("Large grid snapshot + codec roundtrip took too long: " + elapsedMs + "ms", elapsedMs < 5000L);
+        assertTrue(decoded.isBlocksIncluded());
+        assertEquals(128 * 128 + 2, decoded.getNonAirBlockCount());
+        assertEquals(128, decoded.getSizeX());
+        assertEquals(64, decoded.getSizeY());
+        assertEquals(128, decoded.getSizeZ());
+
+        // Under rotateY(-90): (x, y, z) -> (-z, y, x), minRelX=-127, minRelY=0, minRelZ=0
+        assertEquals(BlockID.OAK_WOOD_STAIRS, decoded.getBlockId(-30 - decoded.getMinRelX(), 20, 10));
+        assertEquals(BlockID.CLOTH, decoded.getBlockId(-127 - decoded.getMinRelX(), 63, 127));
+        assertEquals(14, decoded.getBlockData(-127 - decoded.getMinRelX(), 63, 127));
+        assertEquals(BlockID.STONE, decoded.getBlockId(0 - decoded.getMinRelX(), 0, 0));
+    }
 }

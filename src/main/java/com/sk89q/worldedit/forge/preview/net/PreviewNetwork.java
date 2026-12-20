@@ -26,7 +26,7 @@ import cpw.mods.fml.relauncher.Side;
 public final class PreviewNetwork {
 
     public static final String CHANNEL_NAME = "WEPreview";
-    public static final int PROTOCOL_VERSION = 1;
+    public static final int PROTOCOL_VERSION = 2;
     public static final SimpleNetworkWrapper CHANNEL = NetworkRegistry.INSTANCE.newSimpleChannel(CHANNEL_NAME);
 
     private static boolean initialized;
