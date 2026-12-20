@@ -293,7 +293,7 @@ public final class WorldEditConfig {
         public static boolean autoPreviewOnCopy;
 
         @Config.Comment("Maximum bounding-box volume (in blocks) to transmit for full 3D block preview; larger schematics fall back to wireframe bounding box.")
-        @Config.DefaultInt(16777216)
+        @Config.DefaultInt(33554432)
         @Config.RangeInt(min = 0)
         @Config.Reloadable(RELOAD)
         public static int maxPreviewBlocks;

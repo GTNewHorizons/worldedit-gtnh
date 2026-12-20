@@ -198,7 +198,7 @@ public final class PreviewCommands {
             state.setWorldName(worldName);
         }
         state.setActive(true);
-        state.bumpRevision();
+        state.setRevision(session.nextPreviewRevision());
         syncFull(worldEdit, player, session);
     }
 
@@ -277,7 +277,7 @@ public final class PreviewCommands {
         holder.setTransform(next);
         if (session.hasActivePreview()) {
             session.getPreviewState()
-                .bumpRevision();
+                .setRevision(session.nextPreviewRevision());
             syncFull(worldEdit, player, session);
         }
         if (announce) {
@@ -311,7 +311,7 @@ public final class PreviewCommands {
         holder.setTransform(next);
         if (session.hasActivePreview()) {
             session.getPreviewState()
-                .bumpRevision();
+                .setRevision(session.nextPreviewRevision());
             syncFull(worldEdit, player, session);
         }
         if (announce) {
@@ -325,7 +325,7 @@ public final class PreviewCommands {
         holder.setTransform(new Identity());
         if (session.hasActivePreview()) {
             session.getPreviewState()
-                .bumpRevision();
+                .setRevision(session.nextPreviewRevision());
             syncFull(worldEdit, player, session);
         }
         if (announce) {
@@ -335,7 +335,10 @@ public final class PreviewCommands {
 
     public static void clearPreview(WorldEdit worldEdit, Player player, LocalSession session, boolean announce) {
         boolean wasActive = session.hasActivePreview();
-        session.clearPreview();
+        if (session.isLoadingClipboard()) {
+            session.nextClipboardRequest();
+        }
+        session.dismissPreview();
         clearClient(worldEdit, player);
         if (announce) {
             if (wasActive) {

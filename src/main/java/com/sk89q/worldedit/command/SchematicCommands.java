@@ -217,6 +217,9 @@ public final class SchematicCommands {
                 @Override
                 public void onFailure(WorldEditException e) {
                     session.finishLoadingClipboard(request);
+                    if (activatePreview && !session.hasActivePreview()) {
+                        PreviewCommands.clearClient(worldEdit, player);
+                    }
                     player.printError("The schematic could not be read: " + e.getMessage());
                     log.log(Level.WARNING, "Failed to load a saved clipboard", e);
                 }
@@ -224,6 +227,9 @@ public final class SchematicCommands {
                 @Override
                 public void onCancelled(boolean started) {
                     session.finishLoadingClipboard(request);
+                    if (activatePreview && !session.hasActivePreview()) {
+                        PreviewCommands.clearClient(worldEdit, player);
+                    }
                 }
             });
     }

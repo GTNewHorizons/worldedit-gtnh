@@ -22,6 +22,8 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
@@ -49,6 +51,7 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
  */
 public class PreviewRenderer {
 
+    private static final Logger logger = Logger.getLogger(PreviewRenderer.class.getCanonicalName());
     private static final long IN_FRUSTUM_BUDGET_NANOS = 10L * 1000L * 1000L;
     private static final long BACKGROUND_BUDGET_NANOS = 3L * 1000L * 1000L;
 
@@ -89,10 +92,15 @@ public class PreviewRenderer {
 
         int currentGen = manager.getRenderGeneration();
         if (renderedGeneration != currentGen) {
-            rebuildSections(snapshot, currentLayerMode, currentLayerY);
             renderedGeneration = currentGen;
             lastLayerMode = currentLayerMode;
             lastLayerY = currentLayerY;
+            try {
+                rebuildSections(snapshot, currentLayerMode, currentLayerY);
+            } catch (Throwable t) {
+                logger.log(Level.WARNING, "Failed to build schematic preview sections", t);
+                disposeSections();
+            }
         } else if (lastLayerMode != currentLayerMode || lastLayerY != currentLayerY) {
             invalidateLayerChange(lastLayerMode, lastLayerY, currentLayerMode, currentLayerY);
             lastLayerMode = currentLayerMode;
@@ -110,28 +118,33 @@ public class PreviewRenderer {
             double maxRenderDist = Math.max(64.0D, mc.gameSettings.renderDistanceChunks * 16.0D + 32.0D);
             double maxDistSq = maxRenderDist * maxRenderDist;
 
-            compileDirtySections(
-                currentLayerMode,
-                currentLayerY,
-                frustum,
-                maxDistSq,
-                camX - originWorldX,
-                camY - originWorldY,
-                camZ - originWorldZ,
-                originWorldX,
-                originWorldY,
-                originWorldZ);
-            renderHologramBlocks(
-                mc,
-                manager,
-                frustum,
-                maxDistSq,
-                camX,
-                camY,
-                camZ,
-                originWorldX,
-                originWorldY,
-                originWorldZ);
+            try {
+                compileDirtySections(
+                    currentLayerMode,
+                    currentLayerY,
+                    frustum,
+                    maxDistSq,
+                    camX - originWorldX,
+                    camY - originWorldY,
+                    camZ - originWorldZ,
+                    originWorldX,
+                    originWorldY,
+                    originWorldZ);
+                renderHologramBlocks(
+                    mc,
+                    manager,
+                    frustum,
+                    maxDistSq,
+                    camX,
+                    camY,
+                    camZ,
+                    originWorldX,
+                    originWorldY,
+                    originWorldZ);
+            } catch (Throwable t) {
+                logger.log(Level.WARNING, "Failed while rendering schematic preview hologram", t);
+                disposeSections();
+            }
         } else {
             lastInRangeTotal = 0;
             lastInRangeReady = 0;

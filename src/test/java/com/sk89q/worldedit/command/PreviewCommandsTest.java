@@ -331,4 +331,60 @@ public class PreviewCommandsTest {
         verify(syncHandler).syncFullPreview(player, session);
         verify(syncHandler).openPreviewGui(player, PreviewSyncHandler.GUI_CONTROL);
     }
+
+    @Test
+    public void dismissingSchematicThenCopyingReplacesPreviewWithCopyAndMonotonicRevision() throws Exception {
+        // Step 1: Load/activate schematic A
+        PreviewCommands.activateAtDefaultAnchor(worldEdit, player, session, "MegaFactory");
+        assertTrue(session.hasActivePreview());
+        int schemRevision = session.getPreviewState()
+            .getRevision();
+
+        // Step 2: Dismiss with GUI X (clearPreview)
+        PreviewCommands.clearPreview(worldEdit, player, session, false);
+        assertFalse(session.hasActivePreview());
+        assertTrue(session.isPreviewDismissed());
+
+        // Step 3: Copy a new wand selection
+        setWorldBlock(new Vector(20, 64, 20), new BaseBlock(STONE));
+        setWorldBlock(new Vector(21, 64, 20), new BaseBlock(DIRT));
+        doReturn(new Vector(20, 64, 20)).when(session)
+            .getPlacementPosition(player);
+
+        CuboidRegion selection = new CuboidRegion(new Vector(20, 64, 20), new Vector(21, 64, 20));
+        EditSession copyEs = newEditSession();
+        ClipboardCommands.copy(worldEdit, player, session, copyEs, selection, false, null);
+        copyEs.flushQueue();
+
+        // Step 4: Active preview is the new copied selection (NOT MegaFactory) with strictly higher revision
+        assertFalse(session.isPreviewDismissed());
+        assertTrue(session.hasActivePreview());
+        assertEquals(
+            "Clipboard (2x1x1)",
+            session.getPreviewState()
+                .getName());
+        assertTrue(
+            session.getPreviewState()
+                .getRevision() > schemRevision);
+    }
+
+    @Test
+    public void clearPreviewInvalidatesPendingLoadAndBuildMarksClipboardDismissed() throws Exception {
+        int loadReq = session.nextClipboardRequest();
+        session.startLoadingClipboard(loadReq);
+        assertTrue(session.isLoadingClipboard());
+
+        PreviewCommands.clearPreview(worldEdit, player, session, false);
+        assertFalse(session.isLoadingClipboard());
+        assertFalse(session.isLatestClipboardRequest(loadReq));
+
+        // Build marks the clipboard dismissed so pressing V won't resurrect it
+        PreviewCommands.turnOn(worldEdit, player, session);
+        EditSession buildEs = newEditSession();
+        PreviewCommands.build(worldEdit, player, session, buildEs, true, false);
+        buildEs.flushQueue();
+
+        assertFalse(session.hasActivePreview());
+        assertTrue(session.isPreviewDismissed());
+    }
 }

@@ -77,8 +77,11 @@ public class LocalSession {
     private transient ClipboardHolder clipboard;
     private transient String clipboardName;
     private transient SchematicPreviewState previewState;
+    private transient ClipboardHolder dismissedPreviewClipboard;
+    private transient int previewRevisionCounter;
     private transient int clipboardRequests;
     private transient int loadingRequest;
+    private transient int copyingRequest;
     private transient int historyHolds;
     private transient boolean superPickaxe = false;
     private transient BlockTool pickaxeMode = new SinglePickaxe();
@@ -412,6 +415,7 @@ public class LocalSession {
      */
     public void setClipboard(@Nullable ClipboardHolder clipboard) {
         this.clipboard = clipboard;
+        this.dismissedPreviewClipboard = null;
         if (clipboard == null) {
             clearPreview();
             this.clipboardName = null;
@@ -446,9 +450,32 @@ public class LocalSession {
     public void clearPreview() {
         if (previewState != null) {
             previewState.setActive(false);
-            previewState.bumpRevision();
+            previewState.setRevision(nextPreviewRevision());
         }
         previewState = null;
+    }
+
+    /**
+     * Clears the active preview and remembers that the current clipboard was explicitly dismissed (e.g. via GUI X
+     * or after {@code //build}) so pressing {@code V} does not resurrect it until a new clipboard is loaded/copied.
+     */
+    public void dismissPreview() {
+        clearPreview();
+        this.dismissedPreviewClipboard = this.clipboard;
+    }
+
+    /**
+     * Returns {@code true} if the current clipboard's preview was explicitly dismissed.
+     */
+    public boolean isPreviewDismissed() {
+        return this.clipboard != null && this.dismissedPreviewClipboard == this.clipboard;
+    }
+
+    /**
+     * Allocates a strictly increasing preview revision number for this session.
+     */
+    public int nextPreviewRevision() {
+        return ++previewRevisionCounter;
     }
 
     /**
@@ -513,6 +540,29 @@ public class LocalSession {
     public void finishLoadingClipboard(int request) {
         if (loadingRequest == request) {
             loadingRequest = 0;
+        }
+    }
+
+    /**
+     * Whether the clipboard is currently being populated by a queued {@code //copy} or {@code //cut}.
+     */
+    public boolean isCopyingClipboard() {
+        return copyingRequest != 0 && copyingRequest == clipboardRequests;
+    }
+
+    /**
+     * Note that a queued copy/cut started populating the clipboard.
+     */
+    public void startCopyingClipboard(int request) {
+        copyingRequest = request;
+    }
+
+    /**
+     * Note that a queued copy/cut finished, however it ended.
+     */
+    public void finishCopyingClipboard(int request) {
+        if (copyingRequest == request) {
+            copyingRequest = 0;
         }
     }
 

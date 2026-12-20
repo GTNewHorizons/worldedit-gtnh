@@ -150,18 +150,29 @@ public final class ClipboardCommands {
         }
 
         final ClipboardHolder previous = currentClipboard(session);
+        final String previousName = session.getClipboardName();
         final ClipboardHolder holder = new ClipboardHolder(
             clipboard,
             editSession.getWorld()
                 .getWorldData());
-        session.nextClipboardRequest();
+        final int request = session.nextClipboardRequest();
+        session.startCopyingClipboard(request);
+        if (session.hasActivePreview()) {
+            session.clearPreview();
+            PreviewCommands.clearClient(worldEdit, player);
+        }
         session.setClipboard(holder);
+        session.setClipboardName(clipName);
 
         worldEdit.getOperationScheduler()
             .submit(player, editSession, copy, new OperationCompletion() {
 
                 @Override
                 public void onSuccess() {
+                    session.finishCopyingClipboard(request);
+                    if (!session.isLatestClipboardRequest(request)) {
+                        return;
+                    }
                     session.setClipboardName(clipName);
                     LocalConfiguration config = worldEdit.getConfiguration();
                     boolean autoPreview = forcePreview || (config == null || config.autoPreviewOnCopy);
@@ -180,18 +191,23 @@ public final class ClipboardCommands {
 
                 @Override
                 public void onFailure(WorldEditException e) {
+                    session.finishCopyingClipboard(request);
                     putBack();
+                    PreviewCommands.clearClient(worldEdit, player);
                     player.printError(OperationCompletion.messageOf(e));
                 }
 
                 @Override
                 public void onCancelled(boolean started) {
+                    session.finishCopyingClipboard(request);
                     putBack();
+                    PreviewCommands.clearClient(worldEdit, player);
                 }
 
                 private void putBack() {
                     if (currentClipboard(session) == holder) {
                         session.setClipboard(previous);
+                        session.setClipboardName(previousName);
                     }
                 }
             });
@@ -268,7 +284,7 @@ public final class ClipboardCommands {
                     }
 
                     if (clearPreviewOnSuccess) {
-                        session.clearPreview();
+                        session.dismissPreview();
                         PreviewCommands.clearClient(worldEdit, player);
                     }
 

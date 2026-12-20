@@ -16,7 +16,6 @@
 
 package com.sk89q.worldedit.forge.preview.client;
 
-import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Queue;
@@ -31,6 +30,7 @@ import java.util.logging.Logger;
 import javax.annotation.Nullable;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.util.ChatComponentText;
 
 import com.sk89q.worldedit.forge.ForgeWorldEdit;
 import com.sk89q.worldedit.forge.WorldEditConfig;
@@ -68,7 +68,8 @@ public class ClientPreviewManager {
         BELOW_AND_CURRENT
     }
 
-    private static final long AWAITING_TIMEOUT_MS = 15000L;
+    private static final long AWAITING_TIMEOUT_MS = 120000L;
+    private static final long STALLED_CHUNK_MS = 15000L;
     private static final Logger logger = Logger.getLogger(ClientPreviewManager.class.getCanonicalName());
     private static final ClientPreviewManager INSTANCE = new ClientPreviewManager();
 
@@ -101,6 +102,7 @@ public class ClientPreviewManager {
     private byte[][] incomingChunks;
     private int incomingReceived = 0;
     private int incomingTotal = 0;
+    private long incomingLastChunkMs = 0L;
     private volatile boolean decodingInProgress = false;
     private boolean awaitingServerResponse = false;
     private long awaitingSinceMs = 0L;
@@ -143,6 +145,14 @@ public class ClientPreviewManager {
         incomingChunks = null;
         incomingReceived = 0;
         incomingTotal = 0;
+        incomingLastChunkMs = 0L;
+    }
+
+    private static void notifyChatError(String message) {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.thePlayer != null) {
+            mc.thePlayer.addChatMessage(new ChatComponentText("\u00a7c[WE Preview] " + message));
+        }
     }
 
     // ------------------------------------------------------------------ Forge Events
@@ -248,6 +258,7 @@ public class ClientPreviewManager {
             awaitingSinceMs = System.currentTimeMillis();
         }
 
+        incomingLastChunkMs = System.currentTimeMillis();
         if (incomingChunks[idx] == null) {
             incomingReceived++;
         }
@@ -259,6 +270,7 @@ public class ClientPreviewManager {
             incomingChunks = null;
             incomingReceived = 0;
             incomingTotal = 0;
+            incomingLastChunkMs = 0L;
             decodingInProgress = true;
             awaitingSinceMs = System.currentTimeMillis();
 
@@ -282,14 +294,18 @@ public class ClientPreviewManager {
                         }
                         renderGeneration++;
                     });
-                } catch (IOException | RuntimeException e) {
+                } catch (Throwable e) {
                     logger.log(Level.WARNING, "Failed to decode incoming schematic preview", e);
+                    final String detail = e.getMessage() != null ? e.getMessage()
+                        : e.getClass()
+                            .getSimpleName();
                     clientTasks.offer(() -> {
                         if (decodeGeneration.get() != expectedGen) {
                             return;
                         }
                         decodingInProgress = false;
                         awaitingServerResponse = false;
+                        notifyChatError("Failed to decode schematic preview: " + detail);
                     });
                 }
             });
@@ -437,6 +453,11 @@ public class ClientPreviewManager {
         }
         if (isTransferring()) {
             int pct = (incomingReceived * 100) / Math.max(1, incomingTotal);
+            boolean stalled = incomingLastChunkMs > 0L
+                && (System.currentTimeMillis() - incomingLastChunkMs) > STALLED_CHUNK_MS;
+            if (stalled) {
+                return "Stalled " + pct + "% (" + incomingReceived + "/" + incomingTotal + ")...";
+            }
             return "Downloading " + pct + "% (" + incomingReceived + "/" + incomingTotal + ")...";
         }
         return pendingStatusLabel;

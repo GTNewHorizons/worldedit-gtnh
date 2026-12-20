@@ -17,7 +17,6 @@
 package com.sk89q.worldedit.forge.preview;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.List;
@@ -168,7 +167,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         final int dimensionId = mp.dimension;
         LocalConfiguration config = WorldEdit.getInstance()
             .getConfiguration();
-        final int maxBlocks = config != null ? config.maxPreviewBlocks : 16777216;
+        final int maxBlocks = config != null ? config.maxPreviewBlocks : 33554432;
 
         // Snapshot immutable transform reference before handing off to background thread.
         final ClipboardHolder snapshotHolder = new ClipboardHolder(holder.getClipboard(), holder.getWorldData());
@@ -187,6 +186,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                 return;
             }
             try {
+                long t0 = System.currentTimeMillis();
                 PreviewSnapshot snapshot = PreviewSnapshot.fromClipboard(
                     snapshotHolder,
                     snapshotHolder.getWorldData(),
@@ -199,12 +199,26 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                 if (snapshot == null || pipeline.generation.get() != generation) {
                     return;
                 }
+                long tSnap = System.currentTimeMillis();
                 byte[] encoded = PreviewSnapshotCodec.encode(snapshot);
                 final byte[][] chunks = PreviewSnapshotCodec.splitIntoChunks(encoded);
+                long tDone = System.currentTimeMillis();
+
+                if (snapshot.getVolume() >= 100000L) {
+                    logger.log(
+                        Level.INFO,
+                        "Built preview snapshot for {0}: {1}x{2}x{3} (nonAir={4}, blocks={5}) in {6}ms, encoded to {7} bytes ({8} chunks) in {9}ms",
+                        new Object[] { player.getName(), snapshot.getSizeX(), snapshot.getSizeY(), snapshot.getSizeZ(),
+                            snapshot.getNonAirBlockCount(), snapshot.isBlocksIncluded(), (tSnap - t0), encoded.length,
+                            chunks.length, (tDone - tSnap) });
+                }
 
                 if (pipeline.generation.get() != generation) {
                     return;
                 }
+
+                final boolean wireframeFallback = !snapshot.isBlocksIncluded();
+                final long volume = snapshot.getVolume();
 
                 serverTasks.offer(() -> {
                     if (pipeline.generation.get() != generation) {
@@ -214,14 +228,35 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                     if (target == null || target.playerNetServerHandler == null) {
                         return;
                     }
+                    if (wireframeFallback) {
+                        wrapPlayer(target).print(
+                            "Preview volume (" + volume
+                                + " blocks) exceeds maxPreviewBlocks ("
+                                + maxBlocks
+                                + "); showing wireframe only. Adjust preview.maxPreviewBlocks in worldedit.cfg.");
+                    }
                     pipeline.outboundChunks.clear();
                     for (int i = 0; i < chunks.length; i++) {
                         pipeline.outboundChunks
                             .offer(new PacketPreviewChunk(revision, dimensionId, i, chunks.length, chunks[i]));
                     }
                 });
-            } catch (IOException | RuntimeException e) {
+            } catch (Throwable e) {
                 logger.log(Level.WARNING, "Failed to build schematic preview snapshot for " + player.getName(), e);
+                final String detail = e.getMessage() != null ? e.getMessage()
+                    : e.getClass()
+                        .getSimpleName();
+                serverTasks.offer(() -> {
+                    if (pipeline.generation.get() != generation) {
+                        return;
+                    }
+                    EntityPlayerMP target = findPlayer(uuid);
+                    if (target != null && target.playerNetServerHandler != null) {
+                        Player p = wrapPlayer(target);
+                        p.printError("Failed to build schematic preview: " + detail);
+                        clearClientPreview(p);
+                    }
+                });
             }
         });
     }
@@ -482,24 +517,28 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         if (filename == null || filename.isEmpty()) {
             if (!hasAnyPermission(player, PERM_PREVIEW)) {
                 player.printError("You are not permitted to preview schematics.");
+                clearClientPreview(player);
                 return;
             }
             try {
                 PreviewCommands.turnOn(we, player, session);
             } catch (WorldEditException e) {
                 player.printError(describeError(e));
+                clearClientPreview(player);
             }
             return;
         }
 
         if (!hasAnyPermission(player, PERM_LOAD)) {
             player.printError("You are not permitted to load schematics.");
+            clearClientPreview(player);
             return;
         }
 
         OperationScheduler scheduler = we.getOperationScheduler();
         if (scheduler.queuedJobs(player.getUniqueId()) >= OperationScheduler.MAX_QUEUED_JOBS) {
             player.printError(OperationScheduler.TOO_MANY_QUEUED);
+            clearClientPreview(player);
             return;
         }
 
@@ -510,6 +549,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
             SchematicCommands.load(we, player, session, editSession, "schematic", filename, true);
         } catch (WorldEditException e) {
             player.printError(describeError(e));
+            clearClientPreview(player);
         } finally {
             scheduler.whenFinished(player, editSession, () -> {
                 session.remember(editSession);
@@ -580,7 +620,10 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
                     break;
 
                 case PacketPreviewAction.ACTION_COPY_SELECTION:
-                    if (!checkAnyPermission(player, "worldedit.clipboard.copy")) return;
+                    if (!checkAnyPermission(player, "worldedit.clipboard.copy")) {
+                        clearClientPreview(player);
+                        return;
+                    }
                     executeCopySelectionAction(we, player, session);
                     break;
 
@@ -593,11 +636,11 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
     }
 
     private void handleSmartOpenAction(WorldEdit we, Player player, LocalSession session) {
-        if (session.hasActivePreview()) {
+        if (session.hasActivePreview() || session.isCopyingClipboard() || session.isLoadingClipboard()) {
             openPreviewGui(player, PreviewSyncHandler.GUI_CONTROL);
             return;
         }
-        if (hasAnyPermission(player, PERM_PREVIEW)) {
+        if (!session.isPreviewDismissed() && hasAnyPermission(player, PERM_PREVIEW)) {
             try {
                 session.getClipboard();
                 PreviewCommands.activateAtDefaultAnchor(we, player, session, null);
@@ -613,6 +656,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         OperationScheduler scheduler = we.getOperationScheduler();
         if (scheduler.queuedJobs(player.getUniqueId()) >= OperationScheduler.MAX_QUEUED_JOBS) {
             player.printError(OperationScheduler.TOO_MANY_QUEUED);
+            clearClientPreview(player);
             return;
         }
         Region selection;
@@ -620,6 +664,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
             selection = session.getSelection(player.getWorld());
         } catch (IncompleteRegionException e) {
             player.printError("Make a wand selection first (left-click pos1, right-click pos2).");
+            clearClientPreview(player);
             return;
         }
 

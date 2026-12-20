@@ -528,7 +528,7 @@ public final class PreviewSnapshot {
             if (rawId == 0) {
                 return 0;
             }
-            if (!raw.hasNbtData()) {
+            if (identity || !raw.hasNbtData()) {
                 int rawData = raw.getData();
                 long rawKey = (((long) rawId) << 32) | (rawData & 0xFFFFFFFFL);
                 if (rawKey == lastRawKey) {
@@ -545,14 +545,19 @@ public final class PreviewSnapshot {
                 int data = rawData;
                 if (!identity) {
                     BaseBlock copy = new BaseBlock(rawId, rawData);
-                    if (registry != null) {
-                        BlockTransformExtent.transform(copy, transform, registry);
+                    try {
+                        if (registry != null) {
+                            BlockTransformExtent.transform(copy, transform, registry);
+                        }
+                        if (hook != null) {
+                            copy = hook.transformBlock(copy, transform);
+                        }
+                        id = copy.getId();
+                        data = copy.getData();
+                    } catch (Throwable ignored) {
+                        id = rawId;
+                        data = rawData;
                     }
-                    if (hook != null) {
-                        copy = hook.transformBlock(copy, transform);
-                    }
-                    id = copy.getId();
-                    data = copy.getData();
                 }
 
                 int pIdx = id == 0 ? 0 : registerPalette(id, data);
@@ -562,15 +567,16 @@ public final class PreviewSnapshot {
                 return pIdx;
             }
 
-            BaseBlock block = raw;
-            if (!identity) {
-                block = new BaseBlock(raw);
+            BaseBlock block = new BaseBlock(raw);
+            try {
                 if (registry != null) {
                     BlockTransformExtent.transform(block, transform, registry);
                 }
                 if (hook != null) {
                     block = hook.transformBlock(block, transform);
                 }
+            } catch (Throwable ignored) {
+                return registerPalette(rawId, raw.getData());
             }
             int id = block.getId();
             return id == 0 ? 0 : registerPalette(id, block.getData());

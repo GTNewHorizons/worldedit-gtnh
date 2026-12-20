@@ -316,4 +316,78 @@ public class PreviewSnapshotTest {
         assertEquals(14, decoded.getBlockData(-127 - decoded.getMinRelX(), 63, 127));
         assertEquals(BlockID.STONE, decoded.getBlockId(0 - decoded.getMinRelX(), 0, 0));
     }
+
+    @Test
+    public void blockArrayClipboardStoresNullForAirAndSupportsSetRawBlock() throws Exception {
+        CuboidRegion region = new CuboidRegion(new Vector(5, 10, 15), new Vector(6, 11, 16));
+        BlockArrayClipboard clipboard = new BlockArrayClipboard(region);
+
+        clipboard.setBlock(new Vector(5, 10, 15), new BaseBlock(BlockID.STONE, 0));
+        assertEquals(
+            BlockID.STONE,
+            clipboard.getRawBlock(0, 0, 0)
+                .getId());
+
+        clipboard.setBlock(new Vector(5, 10, 15), new BaseBlock(0));
+        assertEquals(null, clipboard.getRawBlock(0, 0, 0));
+        assertEquals(
+            0,
+            clipboard.getBlock(new Vector(5, 10, 15))
+                .getId());
+
+        clipboard.setRawBlock(1, 1, 1, new BaseBlock(BlockID.CLOTH, 5));
+        assertEquals(
+            BlockID.CLOTH,
+            clipboard.getBlock(new Vector(6, 11, 16))
+                .getId());
+        assertEquals(
+            5,
+            clipboard.getBlock(new Vector(6, 11, 16))
+                .getData());
+
+        clipboard.setRawBlock(1, 1, 1, new BaseBlock(0));
+        assertEquals(null, clipboard.getRawBlock(1, 1, 1));
+    }
+
+    @Test
+    public void cube200RoundtripMatchesAndCompletesQuickly() throws Exception {
+        WorldData worldData = mockWorldData();
+        // 200 x 200 x 200 = 8,000,000 blocks
+        CuboidRegion region = new CuboidRegion(new Vector(0, 0, 0), new Vector(199, 199, 199));
+        BlockArrayClipboard clipboard = new BlockArrayClipboard(region);
+        clipboard.setOrigin(new Vector(0, 0, 0));
+
+        // Realistic sparse GTNH mega-base: floor + pillars + roof frame + NBT block
+        for (int x = 0; x < 200; x++) {
+            for (int z = 0; z < 200; z++) {
+                clipboard.setRawBlock(x, 0, z, new BaseBlock(BlockID.STONE, 0));
+                if (x % 16 == 0 && z % 16 == 0) {
+                    for (int y = 1; y < 200; y++) {
+                        clipboard.setRawBlock(x, y, z, new BaseBlock(BlockID.CLOTH, 3));
+                    }
+                }
+            }
+        }
+        BaseBlock nbtBlock = new BaseBlock(BlockID.CHEST, 2);
+        nbtBlock.setNbtData(new com.sk89q.jnbt.CompoundTag(java.util.Collections.emptyMap()));
+        clipboard.setRawBlock(16, 100, 16, nbtBlock);
+
+        ClipboardHolder holder = new ClipboardHolder(clipboard, worldData);
+        long startMs = System.currentTimeMillis();
+        PreviewSnapshot snap = PreviewSnapshot
+            .fromClipboard(holder, worldData, "Mega200", new Vector(0, 4, 0), 1, 0, 33554432);
+        byte[] encoded = PreviewSnapshotCodec.encode(snap);
+        PreviewSnapshot decoded = PreviewSnapshotCodec.decode(encoded);
+        long elapsedMs = System.currentTimeMillis() - startMs;
+
+        assertTrue("200x200x200 snapshot + codec roundtrip took too long: " + elapsedMs + "ms", elapsedMs < 5000L);
+        assertTrue(decoded.isBlocksIncluded());
+        assertEquals(200, decoded.getSizeX());
+        assertEquals(200, decoded.getSizeY());
+        assertEquals(200, decoded.getSizeZ());
+        assertEquals(BlockID.STONE, decoded.getBlockId(199, 0, 199));
+        assertEquals(BlockID.CLOTH, decoded.getBlockId(0, 199, 0));
+        assertEquals(BlockID.CHEST, decoded.getBlockId(16, 100, 16));
+        assertEquals(2, decoded.getBlockData(16, 100, 16));
+    }
 }

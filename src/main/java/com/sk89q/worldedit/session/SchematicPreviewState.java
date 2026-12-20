@@ -89,6 +89,10 @@ public class SchematicPreviewState {
         return ++revision;
     }
 
+    public void setRevision(int revision) {
+        this.revision = revision;
+    }
+
     /**
      * Produces a concise human-readable summary of a clipboard transform (e.g. {@code "0°"}, {@code "90°"},
      * {@code "Flipped (E/W)"}, or {@code "90° + Flipped"}).

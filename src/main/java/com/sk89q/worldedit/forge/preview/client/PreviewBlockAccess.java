@@ -77,11 +77,31 @@ public class PreviewBlockAccess implements IBlockAccess {
             }
             this.paletteBlocks[i] = block;
             if (block != Blocks.air) {
-                this.paletteOpaque[i] = block.isOpaqueCube();
-                this.paletteRenderType[i] = block.getRenderType();
-                this.paletteRenderBlockPass[i] = block.getRenderBlockPass();
-                this.palettePass0[i] = block.canRenderInPass(0);
-                this.palettePass1[i] = block.canRenderInPass(1);
+                try {
+                    this.paletteOpaque[i] = block.isOpaqueCube();
+                } catch (Throwable ignored) {
+                    this.paletteOpaque[i] = false;
+                }
+                try {
+                    this.paletteRenderType[i] = block.getRenderType();
+                } catch (Throwable ignored) {
+                    this.paletteRenderType[i] = -1;
+                }
+                try {
+                    this.paletteRenderBlockPass[i] = block.getRenderBlockPass();
+                } catch (Throwable ignored) {
+                    this.paletteRenderBlockPass[i] = 0;
+                }
+                try {
+                    this.palettePass0[i] = block.canRenderInPass(0);
+                } catch (Throwable ignored) {
+                    this.palettePass0[i] = true;
+                }
+                try {
+                    this.palettePass1[i] = block.canRenderInPass(1);
+                } catch (Throwable ignored) {
+                    this.palettePass1[i] = false;
+                }
             }
         }
     }
