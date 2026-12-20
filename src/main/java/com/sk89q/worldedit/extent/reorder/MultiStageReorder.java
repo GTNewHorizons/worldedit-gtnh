@@ -36,6 +36,7 @@ import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.blocks.BaseBlock;
 import com.sk89q.worldedit.blocks.BlockID;
 import com.sk89q.worldedit.blocks.BlockType;
+import com.sk89q.worldedit.blocks.TileEntityIdBlock;
 import com.sk89q.worldedit.extent.AbstractDelegateExtent;
 import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.function.operation.Operation;
@@ -145,7 +146,9 @@ public class MultiStageReorder extends AbstractDelegateExtent implements Reorder
         }
 
         BaseBlock lazyBlock = getLazyBlock(location);
-        boolean changed = !(lazyBlock.getType() == block.getType() && lazyBlock.getData() == block.getData());
+        // A machine always replaces the one there, even the same machine, which then ends up empty
+        boolean changed = block instanceof TileEntityIdBlock
+            || !(lazyBlock.getType() == block.getType() && lazyBlock.getData() == block.getData());
         boolean replacingAttached = changed
             && (BlockType.shouldPlaceLast(lazyBlock.getType()) || BlockType.shouldPlaceFinal(lazyBlock.getType())
                 || BlockType.isAttachedByContents(lazyBlock));

@@ -444,6 +444,9 @@ public enum BlockType {
     private static final BitSet placementKnown = new BitSet();
     private static final BitSet placementAttached = new BitSet();
 
+    @Nullable
+    private static TileEntityIds tileEntityIds;
+
     private static ModdedBlockProperties moddedProperties;
     private static final BitSet moddedKnown = new BitSet();
     private static final BitSet moddedPassable = new BitSet();
@@ -541,6 +544,25 @@ public enum BlockType {
         moddedLiquid.clear();
         moddedTranslucent.clear();
         moddedNatural.clear();
+    }
+
+    /**
+     * Set what knows the blocks told apart by an ID in their tile entity.
+     *
+     * @param ids what knows them, or null if there are no such blocks
+     */
+    public static void setTileEntityIds(@Nullable TileEntityIds ids) {
+        tileEntityIds = ids;
+    }
+
+    /**
+     * Get what knows the blocks told apart by an ID in their tile entity.
+     *
+     * @return what knows them, or null if there are no such blocks
+     */
+    @Nullable
+    public static TileEntityIds getTileEntityIds() {
+        return tileEntityIds;
     }
 
     private static boolean modded(int id, BitSet answer) {

@@ -35,6 +35,10 @@ public final class Blocks {
     public static boolean containsFuzzy(Collection<? extends BaseBlock> collection, BaseBlock o) {
         // Allow masked data in the searchBlocks to match various types
         for (BaseBlock b : collection) {
+            if (b instanceof TileEntityIdBlock && b.getType() == o.getType()) {
+                // Once, because reading a tile entity's data is slow
+                o = TileEntityIdBlock.of(o);
+            }
             if (b.equalsFuzzy(o)) {
                 return true;
             }

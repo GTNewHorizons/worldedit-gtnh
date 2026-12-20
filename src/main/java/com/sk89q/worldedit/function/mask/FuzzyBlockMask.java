@@ -37,8 +37,6 @@ public class FuzzyBlockMask extends BlockMask {
     public boolean test(Vector vector) {
         Extent extent = getExtent();
         Collection<BaseBlock> blocks = getBlocks();
-        BaseBlock lazyBlock = extent.getLazyBlock(vector);
-        BaseBlock compare = new BaseBlock(lazyBlock.getType(), lazyBlock.getData());
-        return Blocks.containsFuzzy(blocks, compare);
+        return Blocks.containsFuzzy(blocks, extent.getLazyBlock(vector));
     }
 }

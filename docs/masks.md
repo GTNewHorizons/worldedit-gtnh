@@ -9,6 +9,7 @@ A mask says which positions an edit may touch. You use one to say what to replac
 | `stone` | Stone |
 | `stone,dirt` | Stone or dirt |
 | `wool:14` | Red wool only. Without a data value, a block matches all data values. |
+| `2417:38` | One kind of [GregTech machine](patterns.md#gregtech-machines) |
 | `!stone` | Everything except stone |
 | `#existing` | Everything that is not air |
 | `#solid` | Solid blocks |

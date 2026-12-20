@@ -23,7 +23,9 @@ import java.util.UUID;
 import javax.annotation.Nullable;
 
 import com.sk89q.worldedit.Vector;
+import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.WorldVector;
+import com.sk89q.worldedit.blocks.BaseBlock;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.internal.cui.CUIEvent;
@@ -57,6 +59,11 @@ class PlayerProxy extends AbstractPlayerActor {
     @Override
     public int getItemInHand() {
         return basePlayer.getItemInHand();
+    }
+
+    @Override
+    public BaseBlock getBlockInHand() throws WorldEditException {
+        return basePlayer.getBlockInHand();
     }
 
     @Override
