@@ -144,10 +144,9 @@ public final class PreviewCommands {
             return;
         }
 
-        activateAtDefaultAnchor(worldEdit, player, session, null);
+        activateAtDefaultAnchor(worldEdit, player, session, null, true);
         player.print(
-            "Preview enabled at " + session.getPreviewState()
-                .getAnchor() + ". Move it with //preview gui or build with //build.");
+            "Preview enabled at " + effectivePosition(session) + ". Move it with //preview gui or build with //build.");
     }
 
     public static void turnOn(WorldEdit worldEdit, Player player, LocalSession session) throws WorldEditException {
@@ -156,10 +155,8 @@ public final class PreviewCommands {
             return;
         }
         session.getClipboard();
-        activateAtDefaultAnchor(worldEdit, player, session, null);
-        player.print(
-            "Preview enabled at " + session.getPreviewState()
-                .getAnchor() + ". Build with //build.");
+        activateAtDefaultAnchor(worldEdit, player, session, null, true);
+        player.print("Preview enabled at " + effectivePosition(session) + ". Build with //build.");
     }
 
     public static void openGui(WorldEdit worldEdit, Player player, int guiMode) {
@@ -177,14 +174,37 @@ public final class PreviewCommands {
         }
     }
 
+    private static Vector currentMinOffset(LocalSession session) {
+        try {
+            return SchematicPreviewState.computeMinOffset(session.getClipboard());
+        } catch (EmptyClipboardException e) {
+            return Vector.ZERO;
+        }
+    }
+
+    public static Vector effectivePosition(LocalSession session) {
+        SchematicPreviewState state = session.getPreviewState();
+        if (state == null) {
+            return Vector.ZERO;
+        }
+        return state.getAnchor()
+            .add(currentMinOffset(session));
+    }
+
     public static void activateAtDefaultAnchor(WorldEdit worldEdit, Player player, LocalSession session,
         @Nullable String name) {
+        activateAtDefaultAnchor(worldEdit, player, session, name, false);
+    }
+
+    public static void activateAtDefaultAnchor(WorldEdit worldEdit, Player player, LocalSession session,
+        @Nullable String name, boolean alignMinCornerToTarget) {
         if (name != null) {
             session.setClipboardName(name);
         }
         String resolvedName = name != null ? name
             : (session.getClipboardName() != null ? session.getClipboardName() : "Clipboard");
-        Vector anchor = defaultAnchor(player, session);
+        Vector target = defaultAnchor(player, session);
+        Vector anchor = alignMinCornerToTarget ? target.subtract(currentMinOffset(session)) : target;
         World world = player.getWorld();
         String worldName = world != null && world.getName() != null ? world.getName() : "";
 
@@ -214,7 +234,7 @@ public final class PreviewCommands {
         state.move(dx, dy, dz);
         syncAnchor(worldEdit, player, session);
         if (announce) {
-            player.print("Preview moved to " + state.getAnchor() + ".");
+            player.print("Preview moved to " + effectivePosition(session) + ".");
         }
         return true;
     }
@@ -228,14 +248,14 @@ public final class PreviewCommands {
             return false;
         }
         SchematicPreviewState state = session.getPreviewState();
-        state.setAnchor(new Vector(x, y, z));
+        state.setAnchor(new Vector(x, y, z).subtract(currentMinOffset(session)));
         World world = player.getWorld();
         if (world != null && world.getName() != null) {
             state.setWorldName(world.getName());
         }
         syncAnchor(worldEdit, player, session);
         if (announce) {
-            player.print("Preview moved to " + state.getAnchor() + ".");
+            player.print("Preview moved to " + effectivePosition(session) + ".");
         }
         return true;
     }
@@ -247,16 +267,16 @@ public final class PreviewCommands {
             }
             return false;
         }
-        Vector anchor = defaultAnchor(player, session);
+        Vector target = player.getBlockIn();
         SchematicPreviewState state = session.getPreviewState();
-        state.setAnchor(anchor);
+        state.setAnchor(target.subtract(currentMinOffset(session)));
         World world = player.getWorld();
         if (world != null && world.getName() != null) {
             state.setWorldName(world.getName());
         }
         syncAnchor(worldEdit, player, session);
         if (announce) {
-            player.print("Preview moved to " + state.getAnchor() + ".");
+            player.print("Preview moved to " + effectivePosition(session) + ".");
         }
         return true;
     }
@@ -264,6 +284,12 @@ public final class PreviewCommands {
     public static void rotateY(WorldEdit worldEdit, Player player, LocalSession session, double degrees,
         boolean announce) throws WorldEditException {
         ClipboardHolder holder = session.getClipboard();
+        Vector prevWorldMin = null;
+        if (session.hasActivePreview()) {
+            prevWorldMin = session.getPreviewState()
+                .getAnchor()
+                .add(SchematicPreviewState.computeMinOffset(holder));
+        }
         Transform current = holder.getTransform();
         AffineTransform delta = new AffineTransform().rotateY(-degrees);
         Transform next;
@@ -276,8 +302,10 @@ public final class PreviewCommands {
         }
         holder.setTransform(next);
         if (session.hasActivePreview()) {
-            session.getPreviewState()
-                .setRevision(session.nextPreviewRevision());
+            SchematicPreviewState state = session.getPreviewState();
+            Vector newMinOffset = SchematicPreviewState.computeMinOffset(holder);
+            state.setAnchor(prevWorldMin.subtract(newMinOffset));
+            state.setRevision(session.nextPreviewRevision());
             syncFull(worldEdit, player, session);
         }
         if (announce) {
@@ -291,6 +319,12 @@ public final class PreviewCommands {
     public static void flipAxis(WorldEdit worldEdit, Player player, LocalSession session, int axis, boolean announce)
         throws WorldEditException {
         ClipboardHolder holder = session.getClipboard();
+        Vector prevWorldMin = null;
+        if (session.hasActivePreview()) {
+            prevWorldMin = session.getPreviewState()
+                .getAnchor()
+                .add(SchematicPreviewState.computeMinOffset(holder));
+        }
         Transform current = holder.getTransform();
         AffineTransform delta;
         if (axis == 0) {
@@ -310,8 +344,10 @@ public final class PreviewCommands {
         }
         holder.setTransform(next);
         if (session.hasActivePreview()) {
-            session.getPreviewState()
-                .setRevision(session.nextPreviewRevision());
+            SchematicPreviewState state = session.getPreviewState();
+            Vector newMinOffset = SchematicPreviewState.computeMinOffset(holder);
+            state.setAnchor(prevWorldMin.subtract(newMinOffset));
+            state.setRevision(session.nextPreviewRevision());
             syncFull(worldEdit, player, session);
         }
         if (announce) {
@@ -322,10 +358,18 @@ public final class PreviewCommands {
     public static void resetTransform(WorldEdit worldEdit, Player player, LocalSession session, boolean announce)
         throws WorldEditException {
         ClipboardHolder holder = session.getClipboard();
+        Vector prevWorldMin = null;
+        if (session.hasActivePreview()) {
+            prevWorldMin = session.getPreviewState()
+                .getAnchor()
+                .add(SchematicPreviewState.computeMinOffset(holder));
+        }
         holder.setTransform(new Identity());
         if (session.hasActivePreview()) {
-            session.getPreviewState()
-                .setRevision(session.nextPreviewRevision());
+            SchematicPreviewState state = session.getPreviewState();
+            Vector newMinOffset = SchematicPreviewState.computeMinOffset(holder);
+            state.setAnchor(prevWorldMin.subtract(newMinOffset));
+            state.setRevision(session.nextPreviewRevision());
             syncFull(worldEdit, player, session);
         }
         if (announce) {

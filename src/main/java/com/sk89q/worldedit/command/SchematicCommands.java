@@ -201,8 +201,7 @@ public final class SchematicCommands {
                         PreviewCommands.activateAtDefaultAnchor(worldEdit, player, session, filename);
                         player.print(
                             filename + " loaded. Preview shown at "
-                                + session.getPreviewState()
-                                    .getAnchor()
+                                + PreviewCommands.effectivePosition(session)
                                 + " — build with //build or paste at yourself with //paste.");
                     } else {
                         if (session.hasActivePreview()) {

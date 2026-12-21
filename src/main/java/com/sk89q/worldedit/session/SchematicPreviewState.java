@@ -21,7 +21,9 @@ import static com.google.common.base.Preconditions.checkNotNull;
 import javax.annotation.Nullable;
 
 import com.sk89q.worldedit.Vector;
+import com.sk89q.worldedit.extent.clipboard.Clipboard;
 import com.sk89q.worldedit.math.transform.Transform;
+import com.sk89q.worldedit.regions.Region;
 
 /**
  * Tracks the server-side state of a player's active schematic preview.
@@ -91,6 +93,42 @@ public class SchematicPreviewState {
 
     public void setRevision(int revision) {
         this.revision = revision;
+    }
+
+    /**
+     * Computes the minimum transformed corner offset relative to the clipboard origin (matching
+     * {@code PreviewSnapshot.fromClipboard}).
+     */
+    public static Vector computeMinOffset(@Nullable ClipboardHolder holder) {
+        if (holder == null) {
+            return Vector.ZERO;
+        }
+        Clipboard clipboard = holder.getClipboard();
+        Transform transform = holder.getTransform();
+        Region region = clipboard.getRegion();
+        Vector origin = clipboard.getOrigin();
+        Vector min = region.getMinimumPoint();
+        Vector max = region.getMaximumPoint();
+
+        Vector[] corners = new Vector[] { new Vector(min.getX(), min.getY(), min.getZ()),
+            new Vector(max.getX(), min.getY(), min.getZ()), new Vector(min.getX(), max.getY(), min.getZ()),
+            new Vector(min.getX(), min.getY(), max.getZ()), new Vector(max.getX(), max.getY(), min.getZ()),
+            new Vector(max.getX(), min.getY(), max.getZ()), new Vector(min.getX(), max.getY(), max.getZ()),
+            new Vector(max.getX(), max.getY(), max.getZ()) };
+
+        int minRelX = Integer.MAX_VALUE;
+        int minRelY = Integer.MAX_VALUE;
+        int minRelZ = Integer.MAX_VALUE;
+        for (Vector corner : corners) {
+            Vector rel = transform.apply(corner.subtract(origin));
+            int rx = rel.getBlockX();
+            int ry = rel.getBlockY();
+            int rz = rel.getBlockZ();
+            if (rx < minRelX) minRelX = rx;
+            if (ry < minRelY) minRelY = ry;
+            if (rz < minRelZ) minRelZ = rz;
+        }
+        return new Vector(minRelX, minRelY, minRelZ);
     }
 
     /**

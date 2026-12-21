@@ -202,11 +202,11 @@ public class PreviewRenderer {
             + snapshot.getTransformSummary()
             + ")"
             + (manager.isVisible() ? "" : " \u00a7c[HIDDEN]");
-        String line2 = "\u00a77Anchor: \u00a7f" + snapshot.getAnchorX()
+        String line2 = "\u00a77Pos: \u00a7f" + snapshot.getWorldMinX()
             + ", "
-            + snapshot.getAnchorY()
+            + snapshot.getWorldMinY()
             + ", "
-            + snapshot.getAnchorZ()
+            + snapshot.getWorldMinZ()
             + "  \u00a77[\u00a7e"
             + KeyHandler.getSchematicViewerKeyDisplay()
             + "\u00a77] Controls  \u00a7a//build"
@@ -510,18 +510,15 @@ public class PreviewRenderer {
                 1.00F,
                 0.85F);
 
-            // Anchor / paste pivot block (gold)
-            double ax = snapshot.getAnchorX();
-            double ay = snapshot.getAnchorY();
-            double az = snapshot.getAnchorZ();
+            // Effective world minimum corner / placement marker (gold)
             GL11.glLineWidth(2.5F);
             drawBoxOutline(
-                ax - 0.01D,
-                ay - 0.01D,
-                az - 0.01D,
-                ax + 1.01D,
-                ay + 1.01D,
-                az + 1.01D,
+                originWorldX - 0.01D,
+                originWorldY - 0.01D,
+                originWorldZ - 0.01D,
+                originWorldX + 1.01D,
+                originWorldY + 1.01D,
+                originWorldZ + 1.01D,
                 1.00F,
                 0.82F,
                 0.15F,

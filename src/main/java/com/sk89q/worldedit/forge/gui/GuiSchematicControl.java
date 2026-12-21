@@ -336,9 +336,9 @@ public class GuiSchematicControl extends GuiScreen {
                 panelTop + 17,
                 0xBBBBBB);
 
-            drawCenteredString(this.fontRendererObj, "X: " + snap.getAnchorX(), centerX, panelTop + 34, 0xFFFFFF);
-            drawCenteredString(this.fontRendererObj, "Y: " + snap.getAnchorY(), centerX, panelTop + 52, 0xFFFFFF);
-            drawCenteredString(this.fontRendererObj, "Z: " + snap.getAnchorZ(), centerX, panelTop + 70, 0xFFFFFF);
+            drawCenteredString(this.fontRendererObj, "X: " + snap.getWorldMinX(), centerX, panelTop + 34, 0xFFFFFF);
+            drawCenteredString(this.fontRendererObj, "Y: " + snap.getWorldMinY(), centerX, panelTop + 52, 0xFFFFFF);
+            drawCenteredString(this.fontRendererObj, "Z: " + snap.getWorldMinZ(), centerX, panelTop + 70, 0xFFFFFF);
 
             String layerText = manager.getLayerMode() == ClientPreviewManager.LayerMode.ALL ? "All"
                 : String.valueOf(manager.getLayerY());

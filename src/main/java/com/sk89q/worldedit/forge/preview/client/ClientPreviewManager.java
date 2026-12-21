@@ -103,6 +103,11 @@ public class ClientPreviewManager {
     private int incomingReceived = 0;
     private int incomingTotal = 0;
     private long incomingLastChunkMs = 0L;
+    private int pendingAnchorRevision = -1;
+    private int pendingAnchorX = 0;
+    private int pendingAnchorY = 0;
+    private int pendingAnchorZ = 0;
+    private int pendingAnchorDimension = 0;
     private volatile boolean decodingInProgress = false;
     private boolean awaitingServerResponse = false;
     private long awaitingSinceMs = 0L;
@@ -146,6 +151,7 @@ public class ClientPreviewManager {
         incomingReceived = 0;
         incomingTotal = 0;
         incomingLastChunkMs = 0L;
+        pendingAnchorRevision = -1;
     }
 
     private static void notifyChatError(String message) {
@@ -226,7 +232,12 @@ public class ClientPreviewManager {
                 renderGeneration++;
                 return;
             }
-            if (activeSnapshot != null) {
+            pendingAnchorRevision = packet.getRevision();
+            pendingAnchorX = packet.getAnchorX();
+            pendingAnchorY = packet.getAnchorY();
+            pendingAnchorZ = packet.getAnchorZ();
+            pendingAnchorDimension = packet.getDimensionId();
+            if (activeSnapshot != null && (packet.getRevision() == activeSnapshot.getRevision() || !isLoading())) {
                 activeSnapshot = activeSnapshot
                     .withAnchor(packet.getAnchorX(), packet.getAnchorY(), packet.getAnchorZ(), packet.getDimensionId());
             }
@@ -284,13 +295,19 @@ public class ClientPreviewManager {
                         }
                         decodingInProgress = false;
                         awaitingServerResponse = false;
+                        PreviewSnapshot finalSnap = decoded;
+                        if (pendingAnchorRevision == decoded.getRevision()) {
+                            finalSnap = decoded
+                                .withAnchor(pendingAnchorX, pendingAnchorY, pendingAnchorZ, pendingAnchorDimension);
+                            pendingAnchorRevision = -1;
+                        }
                         String previousName = activeSnapshot != null ? activeSnapshot.getName() : null;
-                        activeSnapshot = decoded;
+                        activeSnapshot = finalSnap;
                         visible = true;
-                        if (previousName == null || !previousName.equals(decoded.getName())) {
-                            layerY = Math.max(0, decoded.getSizeY() - 1);
+                        if (previousName == null || !previousName.equals(finalSnap.getName())) {
+                            layerY = Math.max(0, finalSnap.getSizeY() - 1);
                         } else {
-                            layerY = Math.max(0, Math.min(layerY, decoded.getSizeY() - 1));
+                            layerY = Math.max(0, Math.min(layerY, finalSnap.getSizeY() - 1));
                         }
                         renderGeneration++;
                     });
@@ -530,7 +547,11 @@ public class ClientPreviewManager {
 
     public void setAnchor(int x, int y, int z) {
         if (activeSnapshot != null) {
-            activeSnapshot = activeSnapshot.withAnchor(x, y, z, activeSnapshot.getDimensionId());
+            activeSnapshot = activeSnapshot.withAnchor(
+                x - activeSnapshot.getMinRelX(),
+                y - activeSnapshot.getMinRelY(),
+                z - activeSnapshot.getMinRelZ(),
+                activeSnapshot.getDimensionId());
         }
         PreviewNetwork.CHANNEL
             .sendToServer(new PacketPreviewAction(PacketPreviewAction.ACTION_SET_ANCHOR, x, y, z, (byte) 0));

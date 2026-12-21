@@ -643,7 +643,7 @@ public class ForgePreviewSyncHandler implements PreviewSyncHandler {
         if (!session.isPreviewDismissed() && hasAnyPermission(player, PERM_PREVIEW)) {
             try {
                 session.getClipboard();
-                PreviewCommands.activateAtDefaultAnchor(we, player, session, null);
+                PreviewCommands.activateAtDefaultAnchor(we, player, session, null, true);
                 openPreviewGui(player, PreviewSyncHandler.GUI_CONTROL);
                 return;
             } catch (EmptyClipboardException ignored) {}

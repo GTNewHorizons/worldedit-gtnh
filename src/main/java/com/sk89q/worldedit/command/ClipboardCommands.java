@@ -50,6 +50,7 @@ import com.sk89q.worldedit.regions.RegionSelector;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.session.PreviewSyncHandler;
+import com.sk89q.worldedit.session.SchematicPreviewState;
 import com.sk89q.worldedit.util.operation.OperationCompletion;
 import com.sk89q.worldedit.world.World;
 
@@ -258,6 +259,7 @@ public final class ClipboardCommands {
         final World world = player.getWorld();
         // Read now: a //rotate typed while the paste waits must not change what it selects.
         final Transform transform = holder.getTransform();
+        final Vector reportedPos = clearPreviewOnSuccess ? to.add(SchematicPreviewState.computeMinOffset(holder)) : to;
 
         // The selection and the message have to wait until the paste has actually happened.
         worldEdit.getOperationScheduler()
@@ -288,7 +290,7 @@ public final class ClipboardCommands {
                         PreviewCommands.clearClient(worldEdit, player);
                     }
 
-                    player.print("The clipboard has been " + pastedVerb + " at " + to);
+                    player.print("The clipboard has been " + pastedVerb + " at " + reportedPos);
                 }
 
                 @Override
@@ -319,7 +321,7 @@ public final class ClipboardCommands {
                 .combine(transform));
         if (session.hasActivePreview()) {
             session.getPreviewState()
-                .bumpRevision();
+                .setRevision(session.nextPreviewRevision());
             PreviewCommands.syncFull(call.worldEdit(), player, session);
         }
         player.print("The clipboard copy has been rotated.");
@@ -338,7 +340,7 @@ public final class ClipboardCommands {
                 .combine(transform));
         if (session.hasActivePreview()) {
             session.getPreviewState()
-                .bumpRevision();
+                .setRevision(session.nextPreviewRevision());
             PreviewCommands.syncFull(worldEdit, player, session);
         }
         player.print("The clipboard copy has been flipped.");

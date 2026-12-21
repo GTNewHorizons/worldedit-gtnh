@@ -26,6 +26,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -53,10 +54,12 @@ import com.sk89q.worldedit.blocks.BaseBlock;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
 import com.sk89q.worldedit.extent.transform.BlockTransformHook;
+import com.sk89q.worldedit.forge.preview.PreviewSnapshot;
 import com.sk89q.worldedit.math.transform.AffineTransform;
 import com.sk89q.worldedit.math.transform.Identity;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.regions.Region;
+import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.session.ClipboardHolder;
 import com.sk89q.worldedit.session.PreviewSyncHandler;
 import com.sk89q.worldedit.util.operation.DirectOperationScheduler;
@@ -241,8 +244,7 @@ public class PreviewCommandsTest {
             session.getPreviewState()
                 .getAnchor());
 
-        doReturn(new Vector(-12, 70, 44)).when(session)
-            .getPlacementPosition(player);
+        when(player.getBlockIn()).thenReturn(new WorldVector(world, -12, 70, 44));
         PreviewCommands.moveHere(worldEdit, player, session, false);
         assertEquals(
             new Vector(-12, 70, 44),
@@ -386,5 +388,84 @@ public class PreviewCommandsTest {
 
         assertFalse(session.hasActivePreview());
         assertTrue(session.isPreviewDismissed());
+    }
+
+    @Test
+    public void moveHereAndTransformKeepDistantWandCopyAlignedToPlayer() throws Exception {
+        session.setClipboard(null);
+        session.clearPreview();
+
+        setWorldBlock(new Vector(100, 64, 100), new BaseBlock(STONE));
+        setWorldBlock(new Vector(102, 65, 101), new BaseBlock(DIRT));
+
+        // Player stands far away and elevated when running //copy
+        when(player.getBlockIn()).thenReturn(new WorldVector(world, 80, 72, 90));
+        doReturn(new Vector(80, 72, 90)).when(session)
+            .getPlacementPosition(player);
+
+        CuboidRegion selection = new CuboidRegion(new Vector(100, 64, 100), new Vector(102, 65, 101));
+        EditSession copyEs = newEditSession();
+        ClipboardCommands.copy(worldEdit, player, session, copyEs, selection, false, null);
+        copyEs.flushQueue();
+
+        // Initial preview sits right over the original copied structure
+        assertTrue(session.hasActivePreview());
+        assertEquals(new Vector(100, 64, 100), PreviewCommands.effectivePosition(session));
+
+        // Move player elsewhere and click Move Here
+        when(player.getBlockIn()).thenReturn(new WorldVector(world, 500, 64, 500));
+        PreviewCommands.moveHere(worldEdit, player, session, false);
+        assertEquals(new Vector(500, 64, 500), PreviewCommands.effectivePosition(session));
+
+        PreviewSnapshot snap = PreviewSnapshot.fromClipboard(
+            session.getClipboard(),
+            world.getWorldData(),
+            session.getPreviewState()
+                .getName(),
+            session.getPreviewState()
+                .getAnchor(),
+            session.getPreviewState()
+                .getRevision(),
+            0,
+            10000);
+        assertNotNull(snap);
+        assertEquals(500, snap.getWorldMinX());
+        assertEquals(64, snap.getWorldMinY());
+        assertEquals(500, snap.getWorldMinZ());
+
+        // Rotate +90°, flip E/W, and reset must keep the structure min corner pinned at (500, 64, 500)
+        PreviewCommands.rotateY(worldEdit, player, session, 90, false);
+        assertEquals(new Vector(500, 64, 500), PreviewCommands.effectivePosition(session));
+
+        PreviewCommands.flipAxis(worldEdit, player, session, 0, false);
+        assertEquals(new Vector(500, 64, 500), PreviewCommands.effectivePosition(session));
+
+        PreviewCommands.resetTransform(worldEdit, player, session, false);
+        assertEquals(new Vector(500, 64, 500), PreviewCommands.effectivePosition(session));
+
+        // Build places blocks exactly where the preview min corner sits
+        EditSession buildEs = newEditSession();
+        PreviewCommands.build(worldEdit, player, session, buildEs, true, false);
+        buildEs.flushQueue();
+
+        assertEquals(STONE, getWorldBlock(new Vector(500, 64, 500)).getType());
+        assertEquals(DIRT, getWorldBlock(new Vector(502, 65, 501)).getType());
+    }
+
+    @Test
+    public void moveHereIgnoresTogglePlaceAndMovesToPlayerPosition() throws Exception {
+        session
+            .setRegionSelector(world, new CuboidRegionSelector(world, new Vector(10, 64, 10), new Vector(12, 65, 12)));
+        assertTrue(session.togglePlacementPosition());
+        doCallRealMethod().when(session)
+            .getPlacementPosition(player);
+        assertEquals(new Vector(10, 64, 10), session.getPlacementPosition(player));
+
+        PreviewCommands.turnOn(worldEdit, player, session);
+        assertEquals(new Vector(10, 64, 10), PreviewCommands.effectivePosition(session));
+
+        when(player.getBlockIn()).thenReturn(new WorldVector(world, 300, 70, -40));
+        PreviewCommands.moveHere(worldEdit, player, session, false);
+        assertEquals(new Vector(300, 70, -40), PreviewCommands.effectivePosition(session));
     }
 }

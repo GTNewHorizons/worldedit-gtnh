@@ -150,6 +150,18 @@ public final class PreviewSnapshot {
         return anchorZ;
     }
 
+    public int getWorldMinX() {
+        return anchorX + minRelX;
+    }
+
+    public int getWorldMinY() {
+        return anchorY + minRelY;
+    }
+
+    public int getWorldMinZ() {
+        return anchorZ + minRelZ;
+    }
+
     public int getNonAirBlockCount() {
         return nonAirBlockCount;
     }
