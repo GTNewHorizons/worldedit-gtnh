@@ -191,7 +191,8 @@ public class ForgeWorldEdit {
         BlockType
             .setModdedProperties(new ForgeBlockProperties(config.naturalTerrainBlocks, config.notNaturalTerrainBlocks));
 
-        BlockType.setTileEntityIds(Loader.isModLoaded("gregtech") ? new GregTechMachineIds() : null);
+        // Not "gregtech", which GregTech 6 uses too
+        BlockType.setTileEntityIds(Loader.isModLoaded("gregtech_nh") ? new GregTechMachineIds() : null);
 
         lightingScheduler = new ForgeLightingScheduler();
         lightingScheduler.register();
