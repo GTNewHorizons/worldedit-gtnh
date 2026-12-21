@@ -135,8 +135,16 @@ public final class SchematicCommands {
     private static final int SCHEMATICS_PER_PAGE = 9;
     private static final Logger log = Logger.getLogger(SchematicCommands.class.getCanonicalName());
 
-    private static void load(WorldEdit worldEdit, final Player player, final LocalSession session,
+    public static void load(WorldEdit worldEdit, final Player player, final LocalSession session,
         EditSession editSession, String formatName, final String filename) throws FilenameException {
+        LocalConfiguration config = worldEdit.getConfiguration();
+        boolean activatePreview = config == null || config.autoPreviewOnLoad;
+        load(worldEdit, player, session, editSession, formatName, filename, activatePreview);
+    }
+
+    public static void load(WorldEdit worldEdit, final Player player, final LocalSession session,
+        EditSession editSession, String formatName, final String filename, final boolean activatePreview)
+        throws FilenameException {
         LocalConfiguration config = worldEdit.getConfiguration();
 
         File dir = worldEdit.getWorkingDirectoryFile(config.saveDir);
@@ -185,16 +193,32 @@ public final class SchematicCommands {
                         return;
                     }
                     session.setClipboard(new ClipboardHolder(reading.getResult(), worldData));
+                    session.setClipboardName(filename);
                     try {
                         log.info(player.getName() + " loaded " + f.getCanonicalPath());
                     } catch (IOException ignored) {}
-                    player.print(filename + " loaded. Paste it with //paste");
+                    if (activatePreview) {
+                        PreviewCommands.activateAtDefaultAnchor(worldEdit, player, session, filename);
+                        player.print(
+                            filename + " loaded. Preview shown at "
+                                + PreviewCommands.effectivePosition(session)
+                                + " — build with //build or paste at yourself with //paste.");
+                    } else {
+                        if (session.hasActivePreview()) {
+                            session.clearPreview();
+                            PreviewCommands.clearClient(worldEdit, player);
+                        }
+                        player.print(filename + " loaded. Paste it with //paste");
+                    }
                     printMissingNames(player, filename, missingNames.get());
                 }
 
                 @Override
                 public void onFailure(WorldEditException e) {
                     session.finishLoadingClipboard(request);
+                    if (activatePreview && !session.hasActivePreview()) {
+                        PreviewCommands.clearClient(worldEdit, player);
+                    }
                     player.printError("The schematic could not be read: " + e.getMessage());
                     log.log(Level.WARNING, "Failed to load a saved clipboard", e);
                 }
@@ -202,6 +226,9 @@ public final class SchematicCommands {
                 @Override
                 public void onCancelled(boolean started) {
                     session.finishLoadingClipboard(request);
+                    if (activatePreview && !session.hasActivePreview()) {
+                        PreviewCommands.clearClient(worldEdit, player);
+                    }
                 }
             });
     }

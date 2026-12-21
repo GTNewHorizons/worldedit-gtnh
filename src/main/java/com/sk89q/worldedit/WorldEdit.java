@@ -40,6 +40,7 @@ import com.sk89q.worldedit.extension.platform.Actor;
 import com.sk89q.worldedit.extension.platform.Platform;
 import com.sk89q.worldedit.extension.platform.PlatformManager;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
+import com.sk89q.worldedit.session.PreviewSyncHandler;
 import com.sk89q.worldedit.session.SessionManager;
 import com.sk89q.worldedit.util.eventbus.EventBus;
 import com.sk89q.worldedit.util.io.file.FileSelectionAbortedException;
@@ -83,6 +84,7 @@ public class WorldEdit {
     private final SessionManager sessions = new SessionManager(this);
     private LightingScheduler lightingScheduler = new DirectLightingScheduler();
     private OperationScheduler operationScheduler = new DirectOperationScheduler();
+    private PreviewSyncHandler previewSyncHandler = PreviewSyncHandler.NOOP;
 
     private final BlockFactory blockFactory = new BlockFactory(this);
     private final ItemFactory itemFactory = new ItemFactory(this);
@@ -219,6 +221,24 @@ public class WorldEdit {
      */
     public void setOperationScheduler(OperationScheduler operationScheduler) {
         this.operationScheduler = checkNotNull(operationScheduler);
+    }
+
+    /**
+     * Get the schematic preview sync handler.
+     *
+     * @return the preview sync handler
+     */
+    public PreviewSyncHandler getPreviewSyncHandler() {
+        return previewSyncHandler;
+    }
+
+    /**
+     * Set the schematic preview sync handler.
+     *
+     * @param previewSyncHandler the handler to use
+     */
+    public void setPreviewSyncHandler(PreviewSyncHandler previewSyncHandler) {
+        this.previewSyncHandler = checkNotNull(previewSyncHandler);
     }
 
     /**

@@ -141,11 +141,58 @@ public class BlockArrayClipboard implements Clipboard {
         return getBlock(position);
     }
 
+    /**
+     * Returns the raw stored block at zero-based clipboard array indices without copying, or {@code null} if unset.
+     * Callers must treat the returned {@link BaseBlock} as read-only.
+     */
+    @Nullable
+    public BaseBlock getRawBlock(int relX, int relY, int relZ) {
+        if (relX < 0 || relY < 0 || relZ < 0 || relX >= blocks.length) {
+            return null;
+        }
+        BaseBlock[][] plane = blocks[relX];
+        if (relY >= plane.length) {
+            return null;
+        }
+        BaseBlock[] row = plane[relY];
+        if (relZ >= row.length) {
+            return null;
+        }
+        return row[relZ];
+    }
+
+    /**
+     * Stores a block directly at zero-based clipboard array indices without copying vectors or the block.
+     * Passing {@code null} or plain air stores {@code null}.
+     */
+    public void setRawBlock(int relX, int relY, int relZ, @Nullable BaseBlock block) {
+        if (relX < 0 || relY < 0 || relZ < 0 || relX >= blocks.length) {
+            return;
+        }
+        BaseBlock[][] plane = blocks[relX];
+        if (relY >= plane.length) {
+            return;
+        }
+        BaseBlock[] row = plane[relY];
+        if (relZ >= row.length) {
+            return;
+        }
+        if (block == null || (block.getId() == BlockID.AIR && !block.hasNbtData())) {
+            row[relZ] = null;
+        } else {
+            row[relZ] = block;
+        }
+    }
+
     @Override
     public boolean setBlock(Vector position, BaseBlock block) throws WorldEditException {
         if (region.contains(position)) {
             Vector v = position.subtract(region.getMinimumPoint());
-            blocks[v.getBlockX()][v.getBlockY()][v.getBlockZ()] = new BaseBlock(block);
+            if (block.getId() == BlockID.AIR && !block.hasNbtData()) {
+                blocks[v.getBlockX()][v.getBlockY()][v.getBlockZ()] = null;
+            } else {
+                blocks[v.getBlockX()][v.getBlockY()][v.getBlockZ()] = new BaseBlock(block);
+            }
             return true;
         } else {
             return false;

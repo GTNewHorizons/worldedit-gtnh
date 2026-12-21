@@ -27,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import javax.annotation.Nullable;
@@ -44,9 +43,7 @@ import com.sk89q.jnbt.NamedTag;
 import com.sk89q.jnbt.ShortTag;
 import com.sk89q.jnbt.StringTag;
 import com.sk89q.jnbt.Tag;
-import com.sk89q.worldedit.BlockVector;
 import com.sk89q.worldedit.Vector;
-import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.blocks.BaseBlock;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.extent.clipboard.BlockArrayClipboard;
@@ -205,7 +202,8 @@ public class SchematicReader implements ClipboardReader {
 
         // Need to pull out tile entities
         List<Tag> tileEntities = requireTag(schematic, "TileEntities", ListTag.class).getValue();
-        Map<BlockVector, Map<String, Tag>> tileEntitiesMap = new HashMap<BlockVector, Map<String, Tag>>();
+        Map<Long, Map<String, Tag>> tileEntitiesMap = tileEntities.isEmpty() ? Collections.emptyMap()
+            : new HashMap<Long, Map<String, Tag>>(tileEntities.size() * 2);
 
         for (Tag tag : tileEntities) {
             if (!(tag instanceof CompoundTag)) continue;
@@ -239,67 +237,49 @@ public class SchematicReader implements ClipboardReader {
                 values.put(entry.getKey(), entry.getValue());
             }
 
-            BlockVector vec = new BlockVector(x, y, z);
-            tileEntitiesMap.put(vec, values);
+            if (x >= 0 && y >= 0 && z >= 0) {
+                tileEntitiesMap.put(packTilePos(x, y, z), values);
+            }
         }
 
         BlockArrayClipboard clipboard = new BlockArrayClipboard(region);
         clipboard.setOrigin(origin);
 
-        // Don't log a torrent of errors
-        int failedBlockSets = 0;
+        boolean hasMissing = !missingBlockIds.isEmpty();
+        boolean hasBlockMap = !blockConversionMap.isEmpty();
+        boolean hasItemMap = !itemConversionMap.isEmpty();
+        boolean hasTileEntities = !tileEntitiesMap.isEmpty();
 
-        for (int x = 0; x < width; ++x) {
-            for (int y = 0; y < height; ++y) {
-                for (int z = 0; z < length; ++z) {
-                    int index = y * width * length + z * width + x;
-                    BlockVector pt = new BlockVector(x, y, z);
-
-                    BaseBlock block;
-                    if (missingBlockIds.contains(blocks[index])) {
+        int index = 0;
+        for (int y = 0; y < height; ++y) {
+            for (int z = 0; z < length; ++z) {
+                for (int x = 0; x < width; ++x, ++index) {
+                    int rawId = blocks[index];
+                    if (hasMissing && missingBlockIds.contains(rawId)) {
                         // Plain air: the source data and tile entity may not be valid here
-                        block = new BaseBlock(0);
-                    } else {
-                        if (!blockConversionMap.isEmpty()) {
-                            blocks[index] = blockConversionMap.getOrDefault(blocks[index], blocks[index]);
-                        }
-
-                        block = new BaseBlock(
-                            blocks[index],
-                            (blockData[index] & 0xFF) + (addData != null ? ((addData[index] & 0xFF) << 8) : 0));
-
-                        if (tileEntitiesMap.containsKey(pt)) {
-                            CompoundTag nbtData = new CompoundTag(tileEntitiesMap.get(pt));
-                            if (!itemConversionMap.isEmpty()) {
-                                nbtData = SchematicItemIds
-                                    .remapAll(nbtData, itemConversionMap, blockConversionMap, missingItemIds);
-                            }
-                            block.setNbtData(nbtData);
-                        }
+                        continue;
                     }
 
-                    try {
-                        clipboard.setBlock(
-                            region.getMinimumPoint()
-                                .add(pt),
-                            block);
-                    } catch (WorldEditException e) {
-                        switch (failedBlockSets) {
-                            case 0:
-                                log.log(Level.WARNING, "Failed to set block on a Clipboard", e);
-                                break;
-                            case 1:
-                                log.log(
-                                    Level.WARNING,
-                                    "Failed to set block on a Clipboard (again) -- no more messages will be logged",
-                                    e);
-                                break;
-                            default:
-                                // no-op
-                        }
-
-                        failedBlockSets++;
+                    int mappedId = hasBlockMap ? blockConversionMap.getOrDefault(rawId, rawId) : rawId;
+                    Map<String, Tag> teValues = hasTileEntities ? tileEntitiesMap.get(packTilePos(x, y, z)) : null;
+                    if (mappedId == 0 && teValues == null) {
+                        continue;
                     }
+
+                    BaseBlock block = new BaseBlock(
+                        mappedId,
+                        (blockData[index] & 0xFF) + (addData != null ? ((addData[index] & 0xFF) << 8) : 0));
+
+                    if (teValues != null) {
+                        CompoundTag nbtData = new CompoundTag(teValues);
+                        if (hasItemMap) {
+                            nbtData = SchematicItemIds
+                                .remapAll(nbtData, itemConversionMap, blockConversionMap, missingItemIds);
+                        }
+                        block.setNbtData(nbtData);
+                    }
+
+                    clipboard.setRawBlock(x, y, z, block);
                 }
             }
         }
@@ -332,6 +312,10 @@ public class SchematicReader implements ClipboardReader {
         }
 
         return clipboard;
+    }
+
+    private static long packTilePos(int x, int y, int z) {
+        return (((long) (x & 0xFFFF)) << 32) | (((long) (y & 0xFFFF)) << 16) | (z & 0xFFFFL);
     }
 
     /**

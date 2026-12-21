@@ -55,6 +55,8 @@ import com.sk89q.worldedit.forge.compat.ModRotationBlockTransformHook;
 import com.sk89q.worldedit.forge.compat.NoForgeMultipartCompat;
 import com.sk89q.worldedit.forge.compat.ServerUtilitiesPermissionsProvider;
 import com.sk89q.worldedit.forge.compat.rotation.RotationMappings;
+import com.sk89q.worldedit.forge.preview.ForgePreviewSyncHandler;
+import com.sk89q.worldedit.session.PreviewSyncHandler;
 import com.sk89q.worldedit.util.lighting.LightingScheduler;
 import com.sk89q.worldedit.util.operation.OperationScheduler;
 
@@ -105,9 +107,11 @@ public class ForgeWorldEdit {
     private ModRotationBlockTransformHook modRotationHook;
     private ForgeLightingScheduler lightingScheduler;
     private ForgeOperationScheduler operationScheduler;
+    private ForgePreviewSyncHandler previewSyncHandler;
     private ClickedBlockRefresher clickedBlockRefresher;
     private OperationScheduler previousOperationScheduler;
     private LightingScheduler previousLightingScheduler;
+    private PreviewSyncHandler previousPreviewSyncHandler;
 
     @EventHandler
     public void preInit(FMLPreInitializationEvent event) {
@@ -208,10 +212,28 @@ public class ForgeWorldEdit {
 
         clickedBlockRefresher = new ClickedBlockRefresher();
         clickedBlockRefresher.register();
+
+        previousPreviewSyncHandler = WorldEdit.getInstance()
+            .getPreviewSyncHandler();
+        previewSyncHandler = new ForgePreviewSyncHandler(this);
+        previewSyncHandler.register();
+        WorldEdit.getInstance()
+            .setPreviewSyncHandler(previewSyncHandler);
     }
 
     @EventHandler
     public void serverStopping(FMLServerStoppingEvent event) {
+        if (previewSyncHandler != null) {
+            previewSyncHandler.shutdown();
+            previewSyncHandler = null;
+        }
+
+        if (previousPreviewSyncHandler != null) {
+            WorldEdit.getInstance()
+                .setPreviewSyncHandler(previousPreviewSyncHandler);
+            previousPreviewSyncHandler = null;
+        }
+
         if (clickedBlockRefresher != null) {
             clickedBlockRefresher.unregister();
             clickedBlockRefresher = null;

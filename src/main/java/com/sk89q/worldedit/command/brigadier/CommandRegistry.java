@@ -30,6 +30,7 @@ import com.sk89q.worldedit.command.GenerationCommands;
 import com.sk89q.worldedit.command.HelpCommand;
 import com.sk89q.worldedit.command.HistoryCommands;
 import com.sk89q.worldedit.command.NavigationCommands;
+import com.sk89q.worldedit.command.PreviewCommands;
 import com.sk89q.worldedit.command.RegionCommands;
 import com.sk89q.worldedit.command.SchematicCommands;
 import com.sk89q.worldedit.command.SelectionCommands;
@@ -70,6 +71,7 @@ public final class CommandRegistry {
         HelpCommand.register(dispatcher);
         new HistoryCommands(worldEdit).register(dispatcher);
         NavigationCommands.register(dispatcher);
+        PreviewCommands.register(dispatcher);
         RegionCommands.register(dispatcher);
         SchematicCommands.register(dispatcher);
         SelectionCommands.register(dispatcher);

@@ -48,6 +48,7 @@ import com.sk89q.worldedit.regions.RegionSelector;
 import com.sk89q.worldedit.regions.selector.CuboidRegionSelector;
 import com.sk89q.worldedit.regions.selector.RegionSelectorType;
 import com.sk89q.worldedit.session.ClipboardHolder;
+import com.sk89q.worldedit.session.SchematicPreviewState;
 import com.sk89q.worldedit.session.request.Request;
 import com.sk89q.worldedit.world.World;
 import com.sk89q.worldedit.world.snapshot.Snapshot;
@@ -74,8 +75,13 @@ public class LocalSession {
     private transient LinkedList<EditSession> history = new LinkedList<EditSession>();
     private transient int historyPointer = 0;
     private transient ClipboardHolder clipboard;
+    private transient String clipboardName;
+    private transient SchematicPreviewState previewState;
+    private transient ClipboardHolder dismissedPreviewClipboard;
+    private transient int previewRevisionCounter;
     private transient int clipboardRequests;
     private transient int loadingRequest;
+    private transient int copyingRequest;
     private transient int historyHolds;
     private transient boolean superPickaxe = false;
     private transient BlockTool pickaxeMode = new SinglePickaxe();
@@ -409,6 +415,82 @@ public class LocalSession {
      */
     public void setClipboard(@Nullable ClipboardHolder clipboard) {
         this.clipboard = clipboard;
+        this.dismissedPreviewClipboard = null;
+        if (clipboard == null) {
+            clearPreview();
+            this.clipboardName = null;
+        }
+    }
+
+    /**
+     * Gets the active schematic preview state, or {@code null} if none has been initialized.
+     */
+    @Nullable
+    public SchematicPreviewState getPreviewState() {
+        return previewState;
+    }
+
+    /**
+     * Sets the schematic preview state.
+     */
+    public void setPreviewState(@Nullable SchematicPreviewState previewState) {
+        this.previewState = previewState;
+    }
+
+    /**
+     * Returns {@code true} if this session has a clipboard and an active preview.
+     */
+    public boolean hasActivePreview() {
+        return previewState != null && previewState.isActive() && clipboard != null;
+    }
+
+    /**
+     * Deactivates and clears any active schematic preview.
+     */
+    public void clearPreview() {
+        if (previewState != null) {
+            previewState.setActive(false);
+            previewState.setRevision(nextPreviewRevision());
+        }
+        previewState = null;
+    }
+
+    /**
+     * Clears the active preview and remembers that the current clipboard was explicitly dismissed (e.g. via GUI X
+     * or after {@code //build}) so pressing {@code V} does not resurrect it until a new clipboard is loaded/copied.
+     */
+    public void dismissPreview() {
+        clearPreview();
+        this.dismissedPreviewClipboard = this.clipboard;
+    }
+
+    /**
+     * Returns {@code true} if the current clipboard's preview was explicitly dismissed.
+     */
+    public boolean isPreviewDismissed() {
+        return this.clipboard != null && this.dismissedPreviewClipboard == this.clipboard;
+    }
+
+    /**
+     * Allocates a strictly increasing preview revision number for this session.
+     */
+    public int nextPreviewRevision() {
+        return ++previewRevisionCounter;
+    }
+
+    /**
+     * Gets the display name of the current clipboard (such as the loaded schematic name).
+     */
+    @Nullable
+    public String getClipboardName() {
+        return clipboardName;
+    }
+
+    /**
+     * Sets the display name of the current clipboard.
+     */
+    public void setClipboardName(@Nullable String clipboardName) {
+        this.clipboardName = clipboardName;
     }
 
     /**
@@ -458,6 +540,29 @@ public class LocalSession {
     public void finishLoadingClipboard(int request) {
         if (loadingRequest == request) {
             loadingRequest = 0;
+        }
+    }
+
+    /**
+     * Whether the clipboard is currently being populated by a queued {@code //copy} or {@code //cut}.
+     */
+    public boolean isCopyingClipboard() {
+        return copyingRequest != 0 && copyingRequest == clipboardRequests;
+    }
+
+    /**
+     * Note that a queued copy/cut started populating the clipboard.
+     */
+    public void startCopyingClipboard(int request) {
+        copyingRequest = request;
+    }
+
+    /**
+     * Note that a queued copy/cut finished, however it ended.
+     */
+    public void finishCopyingClipboard(int request) {
+        if (copyingRequest == request) {
+            copyingRequest = 0;
         }
     }
 

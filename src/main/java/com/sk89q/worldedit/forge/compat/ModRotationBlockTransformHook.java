@@ -1,7 +1,8 @@
 package com.sk89q.worldedit.forge.compat;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 import net.minecraft.block.Block;
 
@@ -20,7 +21,7 @@ import cpw.mods.fml.common.registry.GameData;
  */
 public class ModRotationBlockTransformHook implements BlockTransformHook {
 
-    private final Map<Integer, RotationMapping> cache = new HashMap<>();
+    private final Map<Integer, Optional<RotationMapping>> cache = new ConcurrentHashMap<>();
 
     /** Clear the cached lookups. */
     public void clearCache() {
@@ -28,8 +29,9 @@ public class ModRotationBlockTransformHook implements BlockTransformHook {
     }
 
     private RotationMapping lookup(int id) {
-        if (cache.containsKey(id)) {
-            return cache.get(id);
+        Optional<RotationMapping> cached = cache.get(id);
+        if (cached != null) {
+            return cached.orElse(null);
         }
         Block mcBlock = Block.getBlockById(id);
         RotationMapping result = null;
@@ -44,7 +46,7 @@ public class ModRotationBlockTransformHook implements BlockTransformHook {
                 }
             }
         }
-        cache.put(id, result);
+        cache.put(id, Optional.ofNullable(result));
         return result;
     }
 

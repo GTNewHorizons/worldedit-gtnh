@@ -24,6 +24,8 @@ import cpw.mods.fml.common.network.IGuiHandler;
 public class GuiHandler implements IGuiHandler {
 
     public static final int REFERENCE_ID = 0;
+    public static final int SCHEMATIC_BROWSER_ID = 1;
+    public static final int SCHEMATIC_CONTROL_ID = 2;
 
     @Override
     public Object getServerGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
@@ -35,6 +37,10 @@ public class GuiHandler implements IGuiHandler {
         switch (id) {
             case REFERENCE_ID:
                 return new GuiReferenceCard();
+            case SCHEMATIC_BROWSER_ID:
+                return new GuiSchematicBrowser();
+            case SCHEMATIC_CONTROL_ID:
+                return new GuiSchematicControl();
         }
 
         return null;
